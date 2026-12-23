@@ -122,6 +122,7 @@ async function laden(){
     const [s, l, f, ci, fz] = await Promise.all([fsaApi.bueroScans(A.token, von, bis), fsaApi.bueroLetzteLieferung(A.token), fsaApi.bueroFahrer(A.token),
       fsaApi.bueroCheckins(A.token).catch(() => []), fsaApi.bueroFahrzeuge(A.token).catch(() => [])]);
     checkins = ci || []; fahrzeugListe = fz || [];
+    if (!geoLaeuft) fsaApi.bueroGeo(A.token).then(g => { geoBestand = g; }).catch(() => {});
     scans = s; letzte = l; fahrerNamen = {}; f.forEach(x => fahrerNamen[x.id] = x.name);
     // Kundenliste (für die PLZ der km-Schätzung) einmal im Hintergrund holen
     if (kundenBestand === null) { kundenBestand = undefined; fsaApi.bueroKunden(A.token).then(k => { kundenBestand = k; kacheln(); if (aktTab === "touren" || aktTab === "kundenliste") tab(aktTab); }).catch(() => { kundenBestand = null; }); }
@@ -173,6 +174,7 @@ function fahrten(){
     }
     if (s.abfahrt) x.abfahrt = s.abfahrt;
     if (s.fahrzeug) x.fahrzeug = s.fahrzeug;
+    (x.scans || (x.scans = [])).push(s);
     if (s.art==="beladen") { x.geladen++; if(!x.beladen) x.beladen = s.zeit; }
     if (s.art==="ausgeladen") x.geladen = Math.max(0, x.geladen - 1);
     if (s.art==="kunde"||s.art==="uebergabe") {
@@ -275,6 +277,98 @@ async function fahrzeugSpeichern(id){
   catch (e) { alert("Speichern hat nicht geklappt: " + e.message); }
 }
 
+// ---------- Karte je Fahrt (Leaflet + OpenStreetMap) ----------
+// Grün = erledigt (nummeriert in Scan-Reihenfolge), grau = noch im Auto, rot = Problem gemeldet.
+let karteMap = null, karteIdx = null;
+function leafletLaden(){
+  if (window.L && window.L.map) return Promise.resolve();
+  if (window._leaflet) return window._leaflet;
+  window._leaflet = new Promise((ok, fehler) => {
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"; document.head.appendChild(css);
+    const js = document.createElement("script"); js.src = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";
+    js.onload = ok; js.onerror = () => { window._leaflet = null; fehler(new Error("Kartenbibliothek konnte nicht geladen werden")); }; document.head.appendChild(js);
+  });
+  return window._leaflet;
+}
+function fahrtStopps(x){
+  const geo = {}; (geoBestand || []).forEach(g => { if (g.lat != null) geo[g.kundennummer] = { lat:+g.lat, lng:+g.lng, genau:g.genau }; });
+  const ins = p => (C.INSEL_PLZ || []).map(String).indexOf(String(p||"").trim()) >= 0;
+  const ue = { lat:(C.UEBERGABE && C.UEBERGABE.lat) || 54.7887, lng:(C.UEBERGABE && C.UEBERGABE.lng) || 8.8296 };
+  const st = {}, lsKey = {};
+  const hol = (key, name, kd) => st[key] || (st[key] = { key, name, kd, ls:{}, besucht:null, zuletzt:null, pos: key === "UE" ? ue : geo[kd] || null });
+  (x.scans || []).slice().sort((a,b)=>a.zeit<b.zeit?-1:1).forEach(s => {
+    if (s.art === "beladen") {
+      const key = ins(s.plz) ? "UE" : s.kundennummer;
+      const t = hol(key, key === "UE" ? ((C.UEBERGABE && C.UEBERGABE.name) || "Übergabe Niebüll") : (s.kundenname || "Kd " + s.kundennummer), s.kundennummer);
+      t.ls[s.belegnummer] = "offen"; lsKey[s.belegnummer] = key;
+    } else if (s.art === "ausgeladen" && lsKey[s.belegnummer]) { delete st[lsKey[s.belegnummer]].ls[s.belegnummer]; }
+    else if (s.art === "kunde" || s.art === "uebergabe") {
+      const key = s.art === "uebergabe" ? "UE" : s.kundennummer;
+      const t = hol(key, key === "UE" ? ((C.UEBERGABE && C.UEBERGABE.name) || "Übergabe Niebüll") : (s.kundenname || "Kd " + s.kundennummer), s.kundennummer);
+      if (!t.besucht) t.besucht = s.zeit;
+    } else if ((s.art === "ls" && s.ergebnis === "ok") || s.art === "nicht_zugestellt") {
+      const key = lsKey[s.belegnummer] || s.kundennummer; const t = st[key]; if (!t) return;
+      t.ls[s.belegnummer] = s.art === "ls" ? "ok" : "nicht"; t.zuletzt = s.zeit;
+    }
+  });
+  const liste = Object.values(st).filter(t => Object.keys(t.ls).length || t.besucht);
+  liste.forEach(t => {
+    const w = Object.values(t.ls);
+    t.status = w.indexOf("nicht") >= 0 ? "rot" : (w.length && w.every(v => v === "ok")) || (!w.length && t.besucht) ? "gruen" : "grau";
+    t.zeit = t.zuletzt || t.besucht; t.offen = w.filter(v => v === "offen").length; t.ok = w.filter(v => v === "ok").length;
+  });
+  const erledigt = liste.filter(t => t.status !== "grau").sort((a,b) => (a.zeit||"") < (b.zeit||"") ? -1 : 1);
+  erledigt.forEach((t,i) => t.nr = i + 1);
+  return { liste, erledigt };
+}
+async function karteOeffnen(i){
+  karteIdx = i; const x = window._fahrten[i]; if (!x) return;
+  if (!Array.isArray(geoBestand)) geoBestand = await fsaApi.bueroGeo(A.token).catch(() => []);
+  let bg = $("karte-bg");
+  if (!bg) { bg = document.createElement("div"); bg.id = "karte-bg";
+    bg.style.cssText = "position:fixed;inset:0;background:rgba(17,24,39,.55);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px";
+    bg.onclick = e => { if (e.target === bg) karteZu(); };
+    document.body.appendChild(bg); }
+  const { liste, erledigt } = fahrtStopps(x);
+  const ohne = liste.filter(t => !t.pos);
+  const farbeSt = { gruen:"#15803d", grau:"#6b7280", rot:"#b91c1c" };
+  bg.innerHTML = '<div style="background:#fff;border-radius:14px;width:min(1100px,100%);max-height:94vh;overflow:auto;padding:16px 18px;display:flex;flex-direction:column;gap:10px">' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:18px">' + esc(fn(x.fahrer)) + ' · ' + esc(x.tour || "") + (x.abfahrt ? ' · ' + esc(x.abfahrt) + ' Uhr' : '') + ' · ' + esc(tagFmt(x.tag)) + '</b>' +
+    '<span><button class="btn" onclick="karteNeu()">Aktualisieren</button> <button class="btn" onclick="karteZu()">Schließen</button></span></div>' +
+    '<div class="hinweis"><span style="color:#15803d">●</span> erledigt (' + erledigt.filter(t=>t.status==="gruen").length + ')  <span style="color:#6b7280">●</span> noch im Auto (' + liste.filter(t=>t.status==="grau").length + ')  <span style="color:#b91c1c">●</span> Problem (' + liste.filter(t=>t.status==="rot").length + ')  ■ Lager · Stand ' + esc(new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})) + ' Uhr</div>' +
+    '<div id="karte" style="height:min(560px,60vh);border-radius:10px;border:1px solid #e5e7eb"></div>' +
+    (ohne.length ? '<div class="hinweis">Ohne Standort (in der Kundenliste Standorte suchen): ' + ohne.map(t => esc(t.name)).join(", ") + '</div>' : '') +
+    tabelle(["Nr.","Kunde","Status","LS","Zeit"], liste.slice().sort((a,b)=>(a.nr||999)-(b.nr||999)).map(t => [t.nr || "–", t.name,
+      H('<span style="color:' + farbeSt[t.status] + ';font-weight:700">' + (t.status==="gruen" ? "erledigt" : t.status==="rot" ? "Problem" : "noch im Auto") + '</span>'),
+      t.ok + " zugestellt" + (t.offen ? ", " + t.offen + " offen" : ""), t.zeit ? zeitFmt(t.zeit) : "–"]), "Keine Stopps.") + '</div>';
+  try { await leafletLaden(); } catch (e) { $("karte").innerHTML = '<div class="box leer">' + esc(e.message) + '</div>'; return; }
+  if (karteMap) { karteMap.remove(); karteMap = null; }
+  const LL = window.L;
+  karteMap = LL.map("karte");
+  LL.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap" }).addTo(karteMap);
+  const lager = (C.LAGER && C.LAGER.lat) ? [C.LAGER.lat, C.LAGER.lng] : [54.7686, 9.3202];
+  const punkte = [lager];
+  LL.marker(lager, { icon: LL.divIcon({ className:"", html:'<div style="width:22px;height:22px;background:#111827;border:2px solid #fff;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.4)"></div>', iconSize:[22,22], iconAnchor:[11,11] }) })
+    .addTo(karteMap).bindPopup("Lager");
+  const weg = [lager];
+  erledigt.filter(t => t.pos).forEach(t => weg.push([t.pos.lat, t.pos.lng]));
+  if (weg.length > 1) LL.polyline(weg, { color:"#15803d", weight:3, opacity:.7, dashArray:"6 6" }).addTo(karteMap);
+  liste.filter(t => t.pos).forEach(t => {
+    const p = [t.pos.lat, t.pos.lng]; punkte.push(p);
+    const f = farbeSt[t.status], txt = t.nr ? String(t.nr) : "";
+    LL.marker(p, { icon: LL.divIcon({ className:"", html:'<div style="width:28px;height:28px;border-radius:50%;background:' + f + ';border:2px solid #fff;color:#fff;font:700 13px/24px system-ui;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.4)">' + txt + '</div>', iconSize:[28,28], iconAnchor:[14,14] }) })
+      .addTo(karteMap).bindPopup('<b>' + esc(t.name) + '</b><br>' + (t.status==="gruen" ? "erledigt" : t.status==="rot" ? "Problem gemeldet" : "noch im Auto") +
+        '<br>' + t.ok + ' LS zugestellt' + (t.offen ? ', ' + t.offen + ' offen' : '') + (t.zeit ? '<br>' + zeitFmt(t.zeit) + ' Uhr' : '') + (t.pos.genau === false ? '<br><i>Standort ungefähr</i>' : ''));
+  });
+  karteMap.fitBounds(LL.latLngBounds(punkte).pad(0.15));
+}
+function karteZu(){ if (karteMap) { karteMap.remove(); karteMap = null; } const bg = $("karte-bg"); if (bg) bg.remove(); karteIdx = null; }
+async function karteNeu(){
+  const alt = window._fahrten && window._fahrten[karteIdx]; await laden();
+  const f = window._fahrten || []; const i = f.findIndex(y => alt && y.basis === alt.basis && y.tag === alt.tag);
+  karteOeffnen(i >= 0 ? i : karteIdx);
+}
+
 function kacheln(){
   const ls = scans.filter(s=>s.art==="ls"&&s.ergebnis==="ok").length;
   const kunden = new Set(scans.filter(s=>s.art==="kunde"||s.art==="uebergabe").map(s=>s.fahrer_id+"|"+s.kundennummer+"|"+lokalTag(s.zeit))).size;
@@ -299,10 +393,12 @@ const tourZelle = t => H(t ? '<span class="tour" style="background:'+farbe(t)+'"
 
 function touren(){
   const f = fahrten();
-  const z = f.sort((a,b)=>a.tag<b.tag?1:-1).map(x => [
+  const z = f.sort((a,b)=>a.tag<b.tag?1:-1).map((x, n) => [
     tagFmt(x.tag), fn(x.fahrer), tourZelle(x.tour), x.abfahrt ? x.abfahrt + " Uhr" : "–", zeitFmt(x.wahl), zeitFmt(x.beladen), zeitFmt(x.ersterKunde), zeitFmt(x.letzter),
     dauer(x.beladen || x.ersterKunde, x.letzter), x.stopps.size, x.geladen, x.ok, x.fahrzeug ? H('<a href="#" onclick="fahrzeugOeffnen(' + esc(JSON.stringify(x.fahrzeug)) + ');return false">' + esc(x.fahrzeug) + '</a>') : "–",
-    H(x.probl ? '<span class="pill falsch">'+x.probl+'</span>' : '<span class="pill ok">0</span>')]);
+    H(x.probl ? '<span class="pill falsch">'+x.probl+'</span>' : '<span class="pill ok">0</span>'),
+    H('<button class="btn" style="padding:4px 10px" onclick="karteOeffnen(' + n + ')">🗺 Karte</button>')]);
+  window._fahrten = f;
   // Summe pro Fahrer im gewählten Zeitraum
   const pf = {};
   f.forEach(x => { const p = pf[x.fahrer] || (pf[x.fahrer] = { fahrten:0, km:0, stopps:0, ls:0 }); p.fahrten++; p.km += x.km; p.stopps += x.stopps.size; p.ls += x.ok; });
@@ -314,7 +410,7 @@ function touren(){
   return '<h3 style="margin:16px 0 8px">Pro Fahrer im gewählten Zeitraum · gesamt ' + ges.toLocaleString("de-DE") + ' km gefahren</h3>' +
     tabelle(["Fahrer","Fahrten","Stopps","LS zugestellt","km gefahren"], zs, "Keine Fahrten im gewählten Zeitraum.") +
     '<h3 style="margin:20px 0 8px">Einzelne Fahrten</h3>' +
-    tabelle(["Tag","Fahrer","Tour","Abfahrt","Tour gewählt","Erster LS geladen","Erster Kunde","Letzter LS","Dauer","Stopps","LS geladen","LS zugestellt","Fahrzeug","Probleme"], z, "Keine Touren im gewählten Zeitraum.") +
+    tabelle(["Tag","Fahrer","Tour","Abfahrt","Tour gewählt","Erster LS geladen","Erster Kunde","Letzter LS","Dauer","Stopps","LS geladen","LS zugestellt","Fahrzeug","Probleme","Karte"], z, "Keine Touren im gewählten Zeitraum.") +
     '<p class="hinweis" style="margin-top:8px">km gefahren = aus den km-Ständen, die die Fahrer morgens beim Einchecken eintragen (Reiter „Fahrzeuge &amp; km“). Die km eines Tages stehen nach dem nächsten Einchecken fest.</p>';
 }
 function probleme(){
