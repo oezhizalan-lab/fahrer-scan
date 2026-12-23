@@ -127,6 +127,31 @@ label{font-size:15px;color:#374151;font-weight:600}
   </div>
 </section>
 
+<!-- 3b. Fahrzeug wählen -->
+<section id="s-fahrzeug" class="screen">
+  <div class="pad">
+    <h1>Welches Fahrzeug fährst du?</h1>
+    <p class="muted" style="margin:0">Einmal morgens: Fahrzeug antippen, dann den Kilometerstand eintragen.</p>
+    <div id="fz-liste" class="liste"></div>
+    <button class="btn btn-line" onclick="zeigeTourwahl()">‹ Zurück zur Tourwahl</button>
+  </div>
+</section>
+
+<!-- 3c. Kilometerstand -->
+<section id="s-km" class="screen">
+  <div class="pad">
+    <h1 id="km-titel">Kilometerstand</h1>
+    <p class="muted" style="margin:0" id="km-info"></p>
+    <label for="km-in" style="font-weight:700;font-size:17px">Kilometerstand laut Tacho</label>
+    <input id="km-in" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="7" autocomplete="off"
+           style="font-size:32px;font-weight:800;letter-spacing:2px;padding:14px 16px;border:2px solid #d1d5db;border-radius:14px;width:100%"
+           onkeydown="if(event.key==='Enter')kmSpeichern()">
+    <p id="km-fehler" class="muted" style="color:#b91c1c;margin:0;font-weight:600"></p>
+    <button class="btn btn-dark big" onclick="kmSpeichern()">Speichern und los</button>
+    <button class="btn btn-line" onclick="zeigeFahrzeugwahl()">‹ Anderes Fahrzeug</button>
+  </div>
+</section>
+
 <!-- 4. Tourliste (Variante B) -->
 <section id="s-home" class="screen">
   <header id="kopf" class="kopf">
@@ -135,6 +160,7 @@ label{font-size:15px;color:#374151;font-weight:600}
         <button id="k-abfahrt" onclick="abfahrtWaehlen()" style="background:rgba(255,255,255,.2);color:#fff;border:0;border-radius:999px;padding:6px 12px;font-size:15px;font-weight:700;min-height:36px"></button></span>
       <span id="k-sync" class="chip chip-on"></span>
     </div>
+    <button id="k-fz" onclick="fahrzeugWechseln()" style="align-self:flex-start;background:rgba(255,255,255,.15);color:#fff;border:0;border-radius:999px;padding:5px 12px;font-size:14px;font-weight:600;min-height:32px;margin-top:4px"></button>
     <div class="balken"><div id="k-balken" style="width:0"></div></div>
     <div class="zeile"><span id="k-stand" style="font-size:14px"></span><span id="k-fahrer" style="font-size:14px"></span></div>
   </header>
@@ -357,6 +383,7 @@ const gruppenKey = ls => ls.insel ? "UE" : ls.kd;
 function merke(scan){
   scan.client_id = uid(); scan.zeit = new Date().toISOString(); scan.fahrer_id = S.id;
   scan.tour = scan.tour || (S && S.tour) || null;
+  scan.fahrzeug = scan.fahrzeug || (S && S.fzDatum === heute() && S.fahrzeug) || null;
   if (scan.abfahrt === "") scan.abfahrt = null; else scan.abfahrt = scan.abfahrt || (L && L.abfahrt) || null;
   Q.push(scan); save("fsa_queue", Q); syncAnzeige(); senden();
 }
@@ -484,6 +511,7 @@ function tourWahl(t){
   if (!L || L.datum !== heute() || tourKey(L.tour) !== tourKey(t)) {
     if (!L || !offeneLs().length) { L = { tour:t, datum:heute(), ls:{}, reihe:[] }; save("fsa_ladung", L); }
   }
+  if (S.fzDatum !== heute()) return zeigeFahrzeugwahl();
   zeigeHome();
 }
 function tourWechseln(){
@@ -514,9 +542,11 @@ function adresse(x){
 function zeigeHome(){
   if (!S) return zeigeLogin();
   if (S.tourDatum !== heute() || !S.tour) return zeigeTourwahl();
+  if (S.fzDatum !== heute()) return zeigeFahrzeugwahl();
   if (!L) { L = { tour:S.tour, datum:heute(), ls:{}, reihe:[] }; save("fsa_ladung", L); }
   $("kopf").style.background = tourFarbe(S.tour);
   $("k-tour").textContent = S.tour;
+  $("k-fz").textContent = S.fahrzeug ? "🚐 " + S.fahrzeug + (S.km != null ? " · " + Number(S.km).toLocaleString("de-DE") + " km" : "") + " ✎" : "🚐 kein Fahrzeug ✎";
   $("k-abfahrt").textContent = L.abfahrt ? L.abfahrt + " Uhr ✎" : "Abfahrt: automatisch";
   $("k-fahrer").textContent = S.name;
   const g = gruppen(), fertig = g.filter(x=>x.fertig).length;
@@ -813,6 +843,47 @@ function grundSpeichern(g){
     toast("Problem gespeichert.", 2000);
     aktKunde = null; zeigeHome();
   }
+}
+
+// ---------- Fahrzeug und Kilometerstand (Einchecken, einmal am Tag) ----------
+let FZ = load("fsa_fahrzeuge", []), fzWahl = null;
+async function zeigeFahrzeugwahl(){
+  zeige("s-fahrzeug");
+  const malen = () => {
+    $("fz-liste").innerHTML = FZ.length
+      ? FZ.map((f,i) => `<button class="wahl" onclick="fahrzeugGewaehlt(${i})">${esc(f.name)}${f.letzter_km != null ? `<small>zuletzt ${Number(f.letzter_km).toLocaleString("de-DE")} km</small>` : ""}</button>`).join("")
+      : `<div class="muted" style="padding:8px 0">Noch keine Fahrzeuge angelegt. Bitte im Büro Bescheid geben.</div>
+         <button class="btn btn-line" onclick="ohneFahrzeug()">Ohne Fahrzeug weiter</button>`;
+  };
+  malen();
+  try { const l = await fsaApi.fahrzeugListe(S.id, S.pin); FZ = l || []; save("fsa_fahrzeuge", FZ); } catch (e) { /* offline: gespeicherte Liste */ }
+  if (document.querySelector(".screen.on") && document.querySelector(".screen.on").id === "s-fahrzeug") malen();
+}
+function fahrzeugGewaehlt(i){
+  fzWahl = FZ[i]; if (!fzWahl) return;
+  $("km-titel").textContent = fzWahl.name;
+  $("km-info").textContent = fzWahl.letzter_km != null ? "Letzter bekannter Stand: " + Number(fzWahl.letzter_km).toLocaleString("de-DE") + " km" : "Für dieses Fahrzeug gibt es noch keinen km-Stand.";
+  $("km-in").value = ""; $("km-fehler").textContent = "";
+  zeige("s-km"); setTimeout(() => $("km-in").focus(), 50);
+}
+async function kmSpeichern(){
+  const roh = $("km-in").value.replace(/[.\s]/g, "");
+  if (!/^\d{1,7}$/.test(roh)) { $("km-fehler").textContent = "Bitte nur den Kilometerstand als Zahl eintragen."; vib([80,60,80]); return; }
+  const km = parseInt(roh, 10), alt = fzWahl.letzter_km;
+  if (alt != null && km < alt) {
+    if (!(await frage("Der Stand " + km.toLocaleString("de-DE") + " km ist kleiner als der letzte (" + Number(alt).toLocaleString("de-DE") + " km).\nStimmt das wirklich?", "Ja, stimmt", "Korrigieren"))) return;
+  } else if (alt != null && km - alt > 1500) {
+    if (!(await frage("Das wären " + (km - alt).toLocaleString("de-DE") + " km seit dem letzten Stand.\nStimmt der Kilometerstand?", "Ja, stimmt", "Korrigieren"))) return;
+  }
+  S.fahrzeug = fzWahl.name; S.km = km; S.fzDatum = heute(); save("fsa_session", S);
+  fzWahl.letzter_km = km; save("fsa_fahrzeuge", FZ);
+  merke({ art:"checkin", fahrzeug:S.fahrzeug, km_stand:km, abfahrt:"" });
+  vib(60); toast("Eingecheckt: " + S.fahrzeug + " · " + km.toLocaleString("de-DE") + " km", 2000);
+  zeigeHome();
+}
+function ohneFahrzeug(){ S.fahrzeug = null; S.km = null; S.fzDatum = heute(); save("fsa_session", S); zeigeHome(); }
+function fahrzeugWechseln(){
+  frage("Fahrzeug wechseln und neuen Kilometerstand eintragen?", "Fahrzeug wechseln", "Abbrechen").then(v => { if (v) zeigeFahrzeugwahl(); });
 }
 
 // ---------- Abfahrt (7:00 / 10:00 / 13:00 / 15:00) ----------

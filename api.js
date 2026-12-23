@@ -27,6 +27,11 @@
     try { return JSON.parse(localStorage.getItem("fsa_demo_kunden")) || DEMO_KUNDEN; } catch (e) { return DEMO_KUNDEN; }
   }
 
+  function demoFahrzeuge() {
+    try { return JSON.parse(localStorage.getItem("fsa_demo_fz")) || [{ id: 1, name: "Caddy 1", aktiv: true }, { id: 2, name: "Caddy 2", aktiv: true }, { id: 3, name: "Sprinter", aktiv: true }]; }
+    catch (e) { return []; }
+  }
+
   function demoDb() {
     try { return JSON.parse(localStorage.getItem(DEMO_KEY)) || { scans: [] }; }
     catch (e) { return { scans: [] }; }
@@ -117,7 +122,42 @@
       return alle;
     },
 
+    // Fahrzeuge mit letztem bekannten km-Stand (für das Einchecken)
+    async fahrzeugListe(id, pin) {
+      if (DEMO) {
+        if (demoEintrag(id).pw !== pin) throw new Error("PIN falsch");
+        const ci = demoDb().scans.filter(s => s.art === "checkin" && s.km_stand != null).sort((a, b) => a.zeit < b.zeit ? 1 : -1);
+        return demoFahrzeuge().filter(f => f.aktiv).map(f => ({ name: f.name, letzter_km: (ci.find(s => s.fahrzeug === f.name) || {}).km_stand ?? null }));
+      }
+      return rpc("fahrzeug_liste", { p_id: id, p_pin: pin });
+    },
+
     // ---- Büro ----
+    async bueroFahrzeuge(token) {
+      if (DEMO) return demoFahrzeuge();
+      return rest("fahrzeuge?select=id,name,aktiv&order=name", token);
+    },
+    async bueroFahrzeugSpeichern(token, id, name, aktiv) {
+      if (DEMO) {
+        const l = demoFahrzeuge();
+        if (id == null) l.push({ id: Date.now(), name: name, aktiv: aktiv !== false });
+        else l.forEach(f => { if (f.id === id) { f.name = name; f.aktiv = aktiv !== false; } });
+        localStorage.setItem("fsa_demo_fz", JSON.stringify(l)); return 1;
+      }
+      return rpc("fahrzeug_speichern", { p_id: id, p_name: name, p_aktiv: aktiv !== false }, token);
+    },
+    // Alle Eincheck-Scans (km-Stände) der letzten 13 Monate, unabhängig vom gewählten Zeitraum
+    async bueroCheckins(token) {
+      if (DEMO) return demoDb().scans.filter(s => s.art === "checkin");
+      const ab = new Date(Date.now() - 400 * 86400000).toISOString(), alle = [];
+      for (let off = 0; off < 50000; off += 1000) {
+        const teil = await rest("scans?select=zeit,fahrer_id,fahrzeug,km_stand,tour&art=eq.checkin&zeit=gte." + encodeURIComponent(ab) +
+          "&order=zeit.asc&limit=1000&offset=" + off, token);
+        alle.push.apply(alle, teil); if (teil.length < 1000) break;
+      }
+      return alle;
+    },
+
     async bueroKunden(token) {
       if (DEMO) return demoKunden();
       const alle = [];
