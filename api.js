@@ -27,6 +27,10 @@
     try { return JSON.parse(localStorage.getItem("fsa_demo_kunden")) || DEMO_KUNDEN; } catch (e) { return DEMO_KUNDEN; }
   }
 
+  function demoGeo() { try { return JSON.parse(localStorage.getItem("fsa_demo_geo")) || {}; } catch (e) { return {}; } }
+  // gleicher Schlüssel wie public.geo_schluessel in der Datenbank
+  function geoSchluessel(k) { const t = v => String(v == null ? "" : v).trim().toLowerCase(); return t(k.strasse) + "|" + t(k.plz) + "|" + t(k.ort); }
+
   function demoFahrzeuge() {
     try { return JSON.parse(localStorage.getItem("fsa_demo_fz")) || [{ id: 1, name: "Caddy 1", aktiv: true }, { id: 2, name: "Caddy 2", aktiv: true }, { id: 3, name: "Sprinter", aktiv: true }]; }
     catch (e) { return []; }
@@ -112,7 +116,12 @@
     },
 
     async kundenListe(id, pin) {
-      if (DEMO) { if (demoEintrag(id).pw !== pin) throw new Error("PIN falsch"); return demoKunden(); }
+      if (DEMO) {
+        if (demoEintrag(id).pw !== pin) throw new Error("PIN falsch");
+        const geo = demoGeo();
+        return demoKunden().map(k => { const g = geo[k.kundennummer]; const ok = g && g.adresse === geoSchluessel(k);
+          return Object.assign({}, k, { lat: ok ? g.lat : null, lng: ok ? g.lng : null }); });
+      }
       // Supabase liefert höchstens 1000 Zeilen pro Abruf, deshalb seitenweise
       const alle = [];
       for (let off = 0; off < 100000; off += 1000) {
@@ -166,6 +175,21 @@
         alle.push.apply(alle, teil); if (teil.length < 1000) break;
       }
       return alle;
+    },
+
+    geoSchluessel: geoSchluessel,
+    async bueroGeo(token) {
+      if (DEMO) return Object.values(demoGeo());
+      const alle = [];
+      for (let off = 0; off < 100000; off += 1000) {
+        const teil = await rest("kunden_geo?select=kundennummer,adresse,lat,lng,genau&order=kundennummer&limit=1000&offset=" + off, token);
+        alle.push.apply(alle, teil); if (teil.length < 1000) break;
+      }
+      return alle;
+    },
+    async bueroGeoSpeichern(token, liste) {
+      if (DEMO) { const g = demoGeo(); liste.forEach(x => g[x.kundennummer] = x); localStorage.setItem("fsa_demo_geo", JSON.stringify(g)); return liste.length; }
+      return rpc("geo_speichern", { p_liste: liste }, token);
     },
 
     async bueroKundenImport(token, liste) {

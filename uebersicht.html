@@ -395,6 +395,64 @@ function alle(){
 
 // ---------- Kundenliste ----------
 let kundenBestand = null, kundenNeu = null, kundenFehler = "";
+// ---------- Standorte (OpenStreetMap) für die Sortierung nach Entfernung ----------
+let geoBestand = null, geoLaeuft = false, geoStand = "";
+function geoFehlend(){
+  if (!kundenBestand || !geoBestand) return [];
+  const m = {}; geoBestand.forEach(g => m[g.kundennummer] = g);
+  return kundenBestand.filter(k => { const g = m[k.kundennummer]; return !g || g.adresse !== fsaApi.geoSchluessel(k); })
+                      .filter(k => k.plz || k.ort || k.strasse);
+}
+function geoBox(){
+  if (geoBestand === null && kundenBestand) { geoBestand = undefined; fsaApi.bueroGeo(A.token).then(g => { geoBestand = g; if (aktTab === "kundenliste") geoBoxNeu(); }).catch(() => { geoBestand = []; if (aktTab === "kundenliste") geoBoxNeu(); }); }
+  return '<div id="geo-box" class="box" style="padding:16px;display:flex;flex-direction:column;gap:8px">' + geoBoxInhalt() + '</div>';
+}
+function geoBoxNeu(){ const b = $("geo-box"); if (b) b.innerHTML = geoBoxInhalt(); }
+function geoBoxInhalt(){
+  if (!kundenBestand || !Array.isArray(geoBestand)) return '<b>Standorte</b><span class="hinweis">Wird geladen …</span>';
+  const fehlt = geoFehlend(), m = {}; geoBestand.forEach(g => m[g.kundennummer] = g);
+  const aktuell = kundenBestand.map(k => m[k.kundennummer]).filter((g,i) => g && g.adresse === fsaApi.geoSchluessel(kundenBestand[i]));
+  const mit = aktuell.filter(g => g.lat != null).length, ungenau = aktuell.filter(g => g.lat != null && !g.genau).length;
+  const nicht = kundenBestand.filter(k => { const g = m[k.kundennummer]; return g && g.lat == null && g.adresse === fsaApi.geoSchluessel(k); });
+  return '<b>Standorte für die Sortierung nach Entfernung</b>' +
+    '<span>' + mit + ' von ' + kundenBestand.length + ' Kunden haben einen Standort.' + (ungenau ? ' ' + ungenau + ' davon nur ungefähr (nur Ort/PLZ gefunden).' : '') + '</span>' +
+    (nicht.length ? '<span class="hinweis">Nicht gefunden (Adresse in Abisco prüfen): ' + nicht.slice(0,20).map(k => esc((k.name||"") + " (" + k.kundennummer + ")")).join(", ") + (nicht.length > 20 ? " …" : "") + '</span>' : '') +
+    (geoLaeuft ? '<span class="hinweis"><b>' + esc(geoStand) + '</b> Bitte diese Seite offen lassen.</span>'
+      : (fehlt.length ? '<div><button class="btn an" onclick="geoSuchen()">' + fehlt.length + ' fehlende Standorte suchen (ca. ' + Math.ceil(fehlt.length * 1.2 / 60) + ' Min.)</button></div>' : '<span class="hinweis">Alle Kunden haben einen Standort.</span>')) +
+    '<p class="hinweis">Die Adressen werden einmalig über OpenStreetMap gesucht (kostenlos, ca. 1 Adresse pro Sekunde). Danach sortiert die Fahrer-App die Stopps automatisch: vom Lager aus immer zum nächstgelegenen Kunden. Nach einer neuen Kundenliste hier nur die neuen oder geänderten Adressen nachsuchen.</p>';
+}
+async function geoEine(k){
+  const basis = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=de&accept-language=de";
+  const hol = async q => { const r = await fetch(basis + q, { headers: { "Accept": "application/json" } }); if (!r.ok) throw new Error("OSM " + r.status); return r.json(); };
+  const strasse = String(k.strasse||"").trim(), plz = String(k.plz||"").trim(), ort = String(k.ort||"").trim();
+  if (strasse) {
+    const r = await hol("&street=" + encodeURIComponent(strasse) + (plz ? "&postalcode=" + encodeURIComponent(plz) : "") + (ort ? "&city=" + encodeURIComponent(ort) : ""));
+    if (r.length) return { lat:+r[0].lat, lng:+r[0].lon, genau:true };
+    await new Promise(x => setTimeout(x, 1100));
+  }
+  const r2 = await hol("&q=" + encodeURIComponent([plz, ort].filter(Boolean).join(" ")));
+  if (r2.length) return { lat:+r2[0].lat, lng:+r2[0].lon, genau:false };
+  return { lat:null, lng:null, genau:false };
+}
+async function geoSuchen(){
+  if (geoLaeuft) return;
+  const fehlt = geoFehlend(); if (!fehlt.length) return;
+  geoLaeuft = true; let fertig = 0, puffer = [];
+  const sichern = async () => { if (!puffer.length) return; const p = puffer; puffer = []; await fsaApi.bueroGeoSpeichern(A.token, p); geoBestand = await fsaApi.bueroGeo(A.token); };
+  try {
+    for (const k of fehlt) {
+      geoStand = "Suche " + (fertig+1) + " von " + fehlt.length + ": " + (k.name || k.kundennummer) + " …"; geoBoxNeu();
+      let e; try { e = await geoEine(k); } catch (err) { geoStand = "OpenStreetMap antwortet nicht, neuer Versuch in 10 Sek. …"; geoBoxNeu(); await new Promise(x => setTimeout(x, 10000)); e = await geoEine(k); }
+      puffer.push(Object.assign({ kundennummer:k.kundennummer, adresse:fsaApi.geoSchluessel(k) }, e));
+      fertig++;
+      if (puffer.length >= 10) await sichern();
+      await new Promise(x => setTimeout(x, 1100));          // Nutzungsregel OpenStreetMap: höchstens 1 Anfrage pro Sekunde
+    }
+    await sichern();
+  } catch (err) { await sichern().catch(()=>{}); alert("Standortsuche abgebrochen: " + err.message + ". Bereits gefundene Standorte sind gespeichert, einfach nochmal starten."); }
+  geoLaeuft = false; geoStand = ""; geoBoxNeu();
+}
+
 function kundenliste(){
   if (kundenBestand === null) { kundenBestand = undefined; fsaApi.bueroKunden(A.token).then(l => { kundenBestand = l; kundenFehler = ""; if (aktTab === "kundenliste") tab("kundenliste"); }).catch(e => { kundenBestand = null; kundenFehler = e.message || "unbekannter Fehler"; if (aktTab === "kundenliste") tab("kundenliste"); }); }
   if (kundenFehler && kundenBestand === null) { const f = kundenFehler; kundenFehler = ""; return '<div class="box leer">Kundenliste konnte nicht geladen werden: ' + esc(f) + '. <button class="btn" onclick="tab(\'kundenliste\')">Nochmal versuchen</button></div>'; }
@@ -403,6 +461,7 @@ function kundenliste(){
   return `<div style="display:flex;flex-direction:column;gap:12px;margin-top:12px">
     <div class="box" style="padding:16px"><b>${n} Kunden</b> in der Liste${ohneTour ? " · " + ohneTour + " ohne Tour" : ""}.
       <p class="hinweis" style="margin-top:6px">Die Fahrer-App holt sich daraus Name, Adresse (für Google Maps), PLZ (Insel-Erkennung) und Tour (Warnung „falsche Tour“). Der Lieferschein-QR enthält nur Beleg- und Kundennummer.</p></div>
+    ${geoBox()}
     <div class="box" style="padding:16px;display:flex;flex-direction:column;gap:10px">
       <b>Neue Liste einfügen</b>
       <p class="hinweis">Aus Abisco oder Excel kopieren, eine Zeile pro Kunde. Am einfachsten den Abisco-Export samt Überschriftenzeile (Spalten <b>Nummer, Name, Touren, Ort, PLZ, Straße, Branche</b> werden erkannt, weitere Spalten wie Umsatz oder E-Mail ignoriert). Ohne Überschrift gilt: Kundennummer · Name · Straße · PLZ · Ort · Tour · Hinweis. „Branche“ wird als Hinweis für die Fahrer übernommen (Box-Nummer, Anlieferhinweise). Achtung: Excel entfernt führende Nullen. Die Kundennummern müssen genau so aussehen wie auf dem Lieferschein.</p>

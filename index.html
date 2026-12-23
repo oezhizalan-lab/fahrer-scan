@@ -175,6 +175,7 @@ label{font-size:15px;color:#374151;font-weight:600}
       <button class="btn btn-line" onclick="startBeladen()">LS einladen</button>
       <a id="btn-route" class="btn btn-line" href="#" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none" onclick="return routeHinweis()">Route in Maps</a>
     </div>
+    <button id="btn-sort" class="btn btn-line" style="min-height:48px;font-size:16px" onclick="sortierenKnopf()">Nach Entfernung sortieren</button>
     <button class="btn btn-line" onclick="tourEnde()">Tour beenden</button>
     <button class="btn btn-line" style="min-height:48px;font-size:16px" onclick="tourWechseln()">Andere Tour wählen / Abmelden</button>
   </div>
@@ -355,7 +356,9 @@ function ladungAuffrischen(){
   if (!L || !L.ls) return;
   let geaendert = false;
   Object.values(L.ls).forEach(x => { if (x.unbekannt && x.status === "geladen" && kunde(x.kd)) { anreichern(x); geaendert = true; } });
-  if (geaendert) { save("fsa_ladung", L); if ($("s-home").classList.contains("on")) zeigeHome(); }
+  autoSortieren();                                   // neue Standorte aus der Kundenliste berücksichtigen
+  if (geaendert) save("fsa_ladung", L);
+  if ($("s-home").classList.contains("on")) zeigeHome();
 }
 function kunde(kd){ return KUNDEN[String(kd||"").trim()] || null; }
 
@@ -526,7 +529,7 @@ function gruppen(){
     const k = gruppenKey(x);
     if (!g[k]) g[k] = { key:k, kd:x.insel?null:x.kd, name: x.insel ? C.UEBERGABE.name : (x.name || "Kunde " + x.kd),
       ort: x.insel ? "Übergabe Inseln" : x.ort, adresse: x.insel ? C.UEBERGABE.adresse : adresse(x), ls:[], insel:x.insel,
-      hinweis: x.insel ? "" : (x.hinweis || "") };
+      hinweis: x.insel ? "" : (x.hinweis || ""), ort_: x.insel ? UE_POS : kundenPos(x.kd) };
     g[k].ls.push(x);
   });
   const reihe = (L && L.reihe) || [];
@@ -535,6 +538,34 @@ function gruppen(){
   liste.sort((a,b) => (a.fertig - b.fertig) || (a.pos - b.pos));
   return liste;
 }
+// ---------- Sortierung nach Entfernung ----------
+// Lager Handewitt und Übergabe Niebüll; Kundenstandorte kommen aus der Kundenliste (im Büro über OpenStreetMap gesucht).
+const LAGER_POS = (C.LAGER && C.LAGER.lat) ? C.LAGER : { lat:54.7686, lng:9.3202 };
+const UE_POS = (C.UEBERGABE && C.UEBERGABE.lat) ? { lat:C.UEBERGABE.lat, lng:C.UEBERGABE.lng } : { lat:54.7887, lng:8.8296 };
+function kundenPos(kd){ const k = kunde(kd); return k && k.lat != null && k.lng != null ? { lat:+k.lat, lng:+k.lng } : null; }
+function luftKm(a, b){ const r = Math.PI/180, dLa = (b.lat-a.lat)*r, dLo = (b.lng-a.lng)*r;
+  const h = Math.sin(dLa/2)**2 + Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dLo/2)**2; return 12742 * Math.asin(Math.sqrt(h)); }
+// Vom Lager aus immer zum nächsten Kunden, danach Umwege mit 2-opt glätten. Stopps ohne Standort kommen ans Ende.
+function nachEntfernungSortieren(){
+  const offen = gruppen().filter(x => !x.fertig);
+  const mit = offen.filter(x => x.ort_), ohne = offen.filter(x => !x.ort_);
+  const weg = [], rest = mit.slice(); let hier = LAGER_POS;
+  while (rest.length) { let bi = 0; rest.forEach((x,i) => { if (luftKm(hier, x.ort_) < luftKm(hier, rest[bi].ort_)) bi = i; });
+    hier = rest[bi].ort_; weg.push(rest.splice(bi,1)[0]); }
+  const p = i => i < 0 ? LAGER_POS : weg[i].ort_;
+  for (let besser = true, runden = 0; besser && runden < 50; runden++) {
+    besser = false;
+    for (let i = 0; i < weg.length - 1; i++) for (let j = i + 1; j < weg.length; j++) {
+      const vorher = luftKm(p(i-1), p(i)) + (j+1 < weg.length ? luftKm(p(j), p(j+1)) : 0);
+      const nachher = luftKm(p(i-1), p(j)) + (j+1 < weg.length ? luftKm(p(i), p(j+1)) : 0);
+      if (nachher + 0.01 < vorher) { const t = weg.slice(i, j+1).reverse(); weg.splice(i, j-i+1, ...t); besser = true; }
+    }
+  }
+  L.reihe = weg.concat(ohne).map(x => x.key);
+}
+function autoSortieren(){ if (L && !L.manuell) { nachEntfernungSortieren(); save("fsa_ladung", L); } }
+function sortierenKnopf(){ L.manuell = false; nachEntfernungSortieren(); save("fsa_ladung", L); toast("Nach Entfernung sortiert"); zeigeHome(); }
+
 function adresse(x){
   if (x.strasse) return [x.strasse, [x.plz, x.ort].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   return [x.name, x.ort || x.plz].filter(Boolean).join(", ");
@@ -553,6 +584,9 @@ function zeigeHome(){
   $("k-stand").textContent = g.length ? fertig + " von " + g.length + " Stopps erledigt" : "Noch nichts geladen";
   $("k-balken").style.width = g.length ? Math.round(fertig/g.length*100) + "%" : "0";
   $("leer").style.display = g.length ? "none" : "block";
+  const ohnePos = g.filter(x => !x.fertig && !x.ort_).length;
+  $("btn-sort").style.display = g.filter(x => !x.fertig).length > 1 && L.manuell ? "" : "none";
+  $("k-stand").textContent += ohnePos ? " · " + ohnePos + " ohne Standort (stehen unten)" : "";
   const ru = routeUrl(); $("btn-route").href = ru || "#"; $("btn-route").style.opacity = ru ? "1" : ".45";
   $("alt-banner").style.display = L.datum !== heute() ? "block" : "none";
   $("alt-banner").textContent = "Ladung vom " + L.datum.split("-").reverse().join(".") + " ist noch nicht abgeschlossen. Bitte „Tour beenden“.";
@@ -582,7 +616,7 @@ function schiebe(key, d){
   const i = offen.indexOf(key), j = i + d;
   if (j < 0 || j >= offen.length) return;
   [offen[i], offen[j]] = [offen[j], offen[i]];
-  L.reihe = offen; save("fsa_ladung", L); zeigeHome();
+  L.reihe = offen; L.manuell = true; save("fsa_ladung", L); zeigeHome();
 }
 function mapsZiel(a){ return "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + encodeURIComponent(a); }
 function routeUrl(){
@@ -743,6 +777,7 @@ async function einladen(c){
   }
   L.ls[c.beleg] = Object.assign({}, c, { status:"geladen", geladen:new Date().toISOString() });
   const k = gruppenKey(c); if (L.reihe.indexOf(k) < 0) L.reihe.push(k);
+  autoSortieren();
   save("fsa_ladung", L);
   merke({ art:"beladen", belegnummer:c.beleg, kundennummer:c.kd, kundenname:c.name, plz:c.plz });
   vib(60);
