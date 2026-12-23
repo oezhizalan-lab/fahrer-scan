@@ -713,7 +713,11 @@ async function einladen(c){
   if (L.ls[c.beleg]) { vib(60); toast("LS " + c.beleg + " ist schon geladen."); return; }
   // Abfahrt automatisch: beim ersten LS, und neu, wenn das Auto leer ist und die nächste Abfahrt dran ist
   const manuell = L.abfahrtManuell && (Date.now() - L.abfahrtManuell) < 90*60000;
-  if (!L.abfahrt || (!offeneLs().length && !manuell && L.abfahrt !== abfahrtJetzt())) { L.abfahrt = abfahrtJetzt(); save("fsa_ladung", L); toast("Abfahrt " + L.abfahrt + " Uhr erkannt", 2000); }
+  if (!L.abfahrt || (!offeneLs().length && !manuell)) {
+    const a = await abfahrtBestimmen();
+    if (L.ls[c.beleg]) return;
+    if (a !== L.abfahrt) { L.abfahrt = a; save("fsa_ladung", L); toast("Abfahrt " + a + " Uhr", 2000); }
+  }
   const kt = tourenAus(c.tour);
   // Insel-LS gehen über die Übergabe in Niebüll: auf den NF-Touren keine Tour-Warnung
   const inselUeberNF = c.insel && /^NF/.test(tourKey(S.tour));
@@ -888,12 +892,25 @@ function fahrzeugWechseln(){
 
 // ---------- Abfahrt (7:00 / 10:00 / 13:00 / 15:00) ----------
 function minuten(hhmm){ const [h,m] = hhmm.split(":").map(Number); return h*60 + (m||0); }
-// Automatisch: die nächste Abfahrt; bis KULANZ_MIN Minuten danach gilt noch dieselbe.
-function abfahrtJetzt(){
+// Bis Punkt Abfahrtszeit wird für diese Abfahrt gepackt. Danach: vorher = schon vorbei, naechste = kommt noch.
+function abfahrtFenster(){
   const d = new Date(), jetzt = d.getHours()*60 + d.getMinutes();
-  const liste = C.ABFAHRTEN || [];
-  for (const a of liste) if (jetzt <= minuten(a) + (C.KULANZ_MIN || 45)) return a;
-  return liste[liste.length-1];
+  const liste = C.ABFAHRTEN || ["07:00","10:00","13:00","15:00"];
+  let vorher = null, naechste = null;
+  liste.forEach(a => { if (minuten(a) < jetzt) vorher = a; else if (!naechste) naechste = a; });
+  return { vorher, naechste };
+}
+function abfahrtJetzt(){ const f = abfahrtFenster(); return f.naechste || f.vorher; }
+// Abfahrt für die neue Ladung bestimmen; nach einer Abfahrtszeit wird nachgefragt.
+async function abfahrtBestimmen(){
+  const { vorher, naechste } = abfahrtFenster();
+  if (!vorher) return naechste;                                   // vor der ersten Abfahrt
+  if (!naechste) return vorher;                                   // nach der letzten Abfahrt
+  if (L.abfahrt === vorher && Object.keys(L.ls).length) return naechste;   // diese Tour ist schon gefahren
+  vib([120,80,120]);
+  const h = x => parseInt(x, 10);
+  return (await frage("Es ist nach " + vorher + " Uhr.\nIst das noch Ware für die " + h(vorher) + "-Uhr-Tour?",
+                      "Ja, " + h(vorher) + "-Uhr-Tour", "Nein, " + h(naechste) + "-Uhr-Tour")) ? vorher : naechste;
 }
 // Aus Abisco-Touren wie "Tour NF 2 (ab 10 H)", "Angeln 2 (nur 10 Uhr)", "(ohne 7:00 Uhr)", "NF 1 3x am Tag 7/10/13 Uhr"
 // herauslesen, zu welchen Abfahrten der Kunde beliefert wird. Leer = alle.

@@ -172,6 +172,7 @@ function fahrten(){
       alle.push(x);
     }
     if (s.abfahrt) x.abfahrt = s.abfahrt;
+    if (s.fahrzeug) x.fahrzeug = s.fahrzeug;
     if (s.art==="beladen") { x.geladen++; if(!x.beladen) x.beladen = s.zeit; }
     if (s.art==="ausgeladen") x.geladen = Math.max(0, x.geladen - 1);
     if (s.art==="kunde"||s.art==="uebergabe") {
@@ -204,29 +205,66 @@ function tachoImZeitraum(){
   const t = tachoTage().filter(x => x.tag >= vonT && x.tag <= bisT);
   return { tage:t, summe: t.reduce((n,x) => n + (x.gefahren > 0 ? x.gefahren : 0), 0) };
 }
+function fahrzeugOeffnen(name){ window._fz = name; tab("fahrzeuge"); window.scrollTo(0,0); }
+function kmFmt(n){ return n == null ? "–" : Number(n).toLocaleString("de-DE") + " km"; }
+function gefahrenZelle(x){
+  if (x.gefahren == null) return H('<span class="pill grau">kommt beim nächsten Einchecken</span>');
+  return H((x.gefahren < 0 ? '<span class="pill falsch">' : x.gefahren > 800 ? '<span class="pill offen">' : '<span>') + x.gefahren.toLocaleString("de-DE") + " km</span>" +
+    (x.bisTag && x.bisTag !== naechsterTag(x.tag) ? ' <span class="hinweis">(bis ' + esc(x.bisTag.split("-").reverse().slice(0,2).join(".")) + '.)</span>' : ""));
+}
 function fahrzeugeTab(){
-  const { tage, summe } = tachoImZeitraum();
-  const proFz = {};
-  tage.forEach(x => { const p = proFz[x.fahrzeug] || (proFz[x.fahrzeug] = { km:0, tage:0, offen:0 }); if (x.gefahren != null) { p.km += Math.max(0, x.gefahren); p.tage++; } else p.offen++; });
-  const zs = Object.keys(proFz).sort().map(f => [f, proFz[f].tage, "" + proFz[f].km.toLocaleString("de-DE") + " km"]);
-  const z = tage.slice().sort((a,b)=>a.zeit<b.zeit?1:-1).map(x => [tagFmt(x.zeit), x.fahrzeug, fn(x.fahrer), tourZelle(x.tour), x.km.toLocaleString("de-DE") + " km",
-    x.gefahren == null ? H('<span class="pill grau">kommt beim nächsten Einchecken</span>')
-      : H((x.gefahren < 0 ? '<span class="pill falsch">' : x.gefahren > 800 ? '<span class="pill offen">' : '<span>') + x.gefahren.toLocaleString("de-DE") + " km</span>" +
-          (x.bisTag && x.bisTag !== naechsterTag(x.tag) ? ' <span class="hinweis">(bis ' + esc(x.bisTag.split("-").reverse().slice(0,2).join(".")) + '.)</span>' : ""))]);
+  if (window._fz) return fahrzeugDetail(window._fz);
+  const alle = tachoTage(), { tage, summe } = tachoImZeitraum();
+  const namen = Array.from(new Set(fahrzeugListe.map(f => f.name).concat(alle.map(x => x.fahrzeug)))).sort();
+  const zs = namen.map(n => {
+    const eig = alle.filter(x => x.fahrzeug === n), letzt = eig[eig.length-1], imZ = tage.filter(x => x.fahrzeug === n);
+    const f = fahrzeugListe.find(v => v.name === n);
+    return [H('<a href="#" onclick="fahrzeugOeffnen(' + esc(JSON.stringify(n)) + ');return false"><b>' + esc(n) + '</b></a>' + (f && !f.aktiv ? ' <span class="pill grau">inaktiv</span>' : "")),
+      letzt ? kmFmt(letzt.km) : "–", letzt ? tagFmt(letzt.zeit) + " · " + fn(letzt.fahrer) : "–",
+      imZ.reduce((s,x) => s + (x.gefahren > 0 ? x.gefahren : 0), 0).toLocaleString("de-DE") + " km", imZ.length];
+  });
   const liste = fahrzeugListe.map(f => '<div style="display:flex;gap:8px;align-items:center;margin:4px 0">' +
       '<input class="btn" style="min-width:220px" id="fzn' + f.id + '" value="' + esc(f.name) + '">' +
       '<label class="hinweis"><input type="checkbox" id="fza' + f.id + '"' + (f.aktiv ? " checked" : "") + '> aktiv</label>' +
       '<button class="btn" onclick="fahrzeugSpeichern(' + f.id + ')">Speichern</button></div>').join("");
-  return '<h3 style="margin:16px 0 8px">Gefahrene km laut Tacho im gewählten Zeitraum · gesamt ' + summe.toLocaleString("de-DE") + ' km</h3>' +
-    tabelle(["Fahrzeug","Tage","km"], zs, "Noch keine km-Stände im gewählten Zeitraum.") +
-    '<h3 style="margin:20px 0 8px">Einchecken pro Tag</h3>' +
-    tabelle(["Tag","Fahrzeug","Eingecheckt von","Tour","km-Stand morgens","Gefahren an dem Tag"], z, "Noch keine km-Stände im gewählten Zeitraum.") +
-    '<p class="hinweis" style="margin-top:8px">Die km eines Tages ergeben sich aus dem km-Stand beim nächsten Einchecken mit demselben Fahrzeug. Die km von heute stehen also erst morgen fest. Liegt ein Wochenende dazwischen, steht „bis …“ dabei. Rot = Stand kleiner als vorher (vertippt?), gelb = über 800 km.</p>' +
+  return '<h3 style="margin:16px 0 8px">Fahrzeuge · im gewählten Zeitraum gefahren: ' + summe.toLocaleString("de-DE") + ' km</h3>' +
+    tabelle(["Fahrzeug (anklicken für Details)","Aktueller km-Stand","Zuletzt eingecheckt","Gefahren im Zeitraum","Tage"], zs, "Noch keine Fahrzeuge angelegt.") +
+    '<p class="hinweis" style="margin-top:8px">Die km kommen aus dem km-Stand, den der Fahrer morgens beim Einchecken einträgt: gefahren an einem Tag = nächster Stand − dieser Stand. Die km von heute stehen also erst nach dem nächsten Einchecken fest.</p>' +
     '<h3 style="margin:24px 0 8px">Fahrzeuge verwalten</h3><div class="box" style="padding:12px 16px">' + (liste || '<p class="hinweis">Noch keine Fahrzeuge angelegt.</p>') +
     '<div style="display:flex;gap:8px;align-items:center;margin-top:10px;border-top:1px solid #e5e7eb;padding-top:10px">' +
     '<input class="btn" style="min-width:220px" id="fzneu" placeholder="z. B. Caddy SL-CA 123">' +
     '<button class="btn" onclick="fahrzeugSpeichern(null)">Fahrzeug hinzufügen</button></div>' +
     '<p class="hinweis" style="margin-top:8px">Die Fahrer sehen nur aktive Fahrzeuge. Den Namen so wählen, dass der Fahrer sein Auto sofort erkennt (z. B. mit Kennzeichen).</p></div>';
+}
+// Detailansicht eines Fahrzeugs: jeder Tag mit Fahrer, Touren, km-Stand und gefahrenen km
+function fahrzeugDetail(name){
+  const alle = tachoTage().filter(x => x.fahrzeug === name), { tage } = tachoImZeitraum();
+  const imZ = tage.filter(x => x.fahrzeug === name), letzt = alle[alle.length-1];
+  const sumZ = imZ.reduce((s,x) => s + (x.gefahren > 0 ? x.gefahren : 0), 0);
+  // Touren und Fahrten an dem Tag mit diesem Fahrzeug (aus den Scans im Zeitraum)
+  const tourenTag = {};
+  scans.filter(s => s.fahrzeug === name && s.art !== "checkin").forEach(s => {
+    const k = lokalTag(s.zeit), t = tourenTag[k] || (tourenTag[k] = { touren:new Set(), fahrer:new Set(), ls:0, stopps:new Set() });
+    if (s.tour) t.touren.add(s.tour); t.fahrer.add(s.fahrer_id);
+    if (s.art === "ls" && s.ergebnis === "ok") t.ls++;
+    if (s.art === "kunde" || s.art === "uebergabe") t.stopps.add(s.kundennummer + "|" + (s.abfahrt||""));
+  });
+  const z = imZ.slice().sort((a,b)=>a.zeit<b.zeit?1:-1).map(x => {
+    const t = tourenTag[x.tag];
+    const fahrerAlle = new Set([x.fahrer].concat(t ? Array.from(t.fahrer) : []));
+    return [tagFmt(x.zeit), Array.from(fahrerAlle).map(fn).join(", "), t ? Array.from(t.touren).join(", ") : (x.tour || "–"),
+            kmFmt(x.km), gefahrenZelle(x), t ? t.stopps.size : "–", t ? t.ls : "–"];
+  });
+  const tage30 = imZ.filter(x => x.gefahren != null);
+  const schnitt = tage30.length ? Math.round(tage30.reduce((s,x)=>s+Math.max(0,x.gefahren),0) / tage30.length) : null;
+  return '<div style="margin:14px 0"><button class="btn" onclick="window._fz=null;tab(\'fahrzeuge\')">‹ Alle Fahrzeuge</button></div>' +
+    '<h2 style="margin:0 0 10px">' + esc(name) + '</h2>' +
+    '<div class="kacheln" style="margin-bottom:14px">' +
+      [["Aktueller km-Stand", letzt ? kmFmt(letzt.km) : "–"], ["Zuletzt eingecheckt", letzt ? tagFmt(letzt.zeit) + ", " + fn(letzt.fahrer) : "–"],
+       ["Gefahren im Zeitraum", sumZ.toLocaleString("de-DE") + " km"], ["Ø pro Tag", schnitt == null ? "–" : schnitt.toLocaleString("de-DE") + " km"]]
+      .map(([w,v]) => '<div class="kachel"><div class="zahl" style="font-size:22px">' + esc(v) + '</div><div class="was">' + esc(w) + '</div></div>').join("") + '</div>' +
+    tabelle(["Tag","Fahrer","Touren","km-Stand morgens","Gefahren an dem Tag","Stopps","LS zugestellt"], z, "Keine km-Stände im gewählten Zeitraum. Zeitraum oben ändern (z. B. 30 Tage).") +
+    '<p class="hinweis" style="margin-top:8px">Rot = Stand kleiner als vorher (vertippt?), gelb = über 800 km an einem Tag. Den Zeitraum stellst du oben ein.</p>';
 }
 function naechsterTag(t){ const d = new Date(t + "T12:00:00"); d.setDate(d.getDate()+1); return lokalTag(d.toISOString()); }
 async function fahrzeugSpeichern(id){
@@ -242,7 +280,7 @@ function kacheln(){
   const kunden = new Set(scans.filter(s=>s.art==="kunde"||s.art==="uebergabe").map(s=>s.fahrer_id+"|"+s.kundennummer+"|"+lokalTag(s.zeit))).size;
   const probl = scans.filter(s=>s.ergebnis==="falsch"||s.art==="nicht_zugestellt").length;
   const fahrer = new Set(scans.map(s=>s.fahrer_id)).size;
-  $("kacheln").innerHTML = [["LS zugestellt",ls],["Kundenstopps",kunden],["Probleme",probl],["Fahrer aktiv",fahrer],["km laut Tacho", tachoImZeitraum().summe.toLocaleString("de-DE")],["km geschätzt (ca.)",fahrten().reduce((n,x)=>n+x.km,0).toLocaleString("de-DE")],["Auffällige Zeiten",auffaellig().length]]
+  $("kacheln").innerHTML = [["LS zugestellt",ls],["Kundenstopps",kunden],["Probleme",probl],["Fahrer aktiv",fahrer],["km gefahren (laut Fahrer)", tachoImZeitraum().summe.toLocaleString("de-DE")],["Auffällige Zeiten",auffaellig().length]]
     .map(([w,z])=>`<div class="kachel"><div class="zahl">${z}</div><div class="was">${w}</div></div>`).join("");
 }
 
@@ -263,21 +301,21 @@ function touren(){
   const f = fahrten();
   const z = f.sort((a,b)=>a.tag<b.tag?1:-1).map(x => [
     tagFmt(x.tag), fn(x.fahrer), tourZelle(x.tour), x.abfahrt ? x.abfahrt + " Uhr" : "–", zeitFmt(x.wahl), zeitFmt(x.beladen), zeitFmt(x.ersterKunde), zeitFmt(x.letzter),
-    dauer(x.beladen || x.ersterKunde, x.letzter), x.stopps.size, x.geladen, x.ok, x.km ? "ca. " + x.km + " km" : "–",
+    dauer(x.beladen || x.ersterKunde, x.letzter), x.stopps.size, x.geladen, x.ok, x.fahrzeug ? H('<a href="#" onclick="fahrzeugOeffnen(' + esc(JSON.stringify(x.fahrzeug)) + ');return false">' + esc(x.fahrzeug) + '</a>') : "–",
     H(x.probl ? '<span class="pill falsch">'+x.probl+'</span>' : '<span class="pill ok">0</span>')]);
   // Summe pro Fahrer im gewählten Zeitraum
   const pf = {};
   f.forEach(x => { const p = pf[x.fahrer] || (pf[x.fahrer] = { fahrten:0, km:0, stopps:0, ls:0 }); p.fahrten++; p.km += x.km; p.stopps += x.stopps.size; p.ls += x.ok; });
   const tachoFahrer = {};
   tachoImZeitraum().tage.forEach(x => { if (x.gefahren > 0) tachoFahrer[x.fahrer] = (tachoFahrer[x.fahrer]||0) + x.gefahren; });
-  const zs = Object.keys(pf).map(id => [fn(id), pf[id].fahrten, pf[id].stopps, pf[id].ls, tachoFahrer[id] != null ? tachoFahrer[id].toLocaleString("de-DE") + " km" : "–", "ca. " + pf[id].km.toLocaleString("de-DE") + " km"])
+  const zs = Object.keys(pf).map(id => [fn(id), pf[id].fahrten, pf[id].stopps, pf[id].ls, tachoFahrer[id] != null ? tachoFahrer[id].toLocaleString("de-DE") + " km" : "–"])
                          .sort((a,b)=>a[0]<b[0]?-1:1);
-  const ges = f.reduce((n,x)=>n+x.km,0);
-  return '<h3 style="margin:16px 0 8px">Pro Fahrer im gewählten Zeitraum · gesamt ca. ' + ges.toLocaleString("de-DE") + ' km</h3>' +
-    tabelle(["Fahrer","Fahrten","Stopps","LS zugestellt","km laut Tacho","km geschätzt"], zs, "Keine Fahrten im gewählten Zeitraum.") +
+  const ges = tachoImZeitraum().summe;
+  return '<h3 style="margin:16px 0 8px">Pro Fahrer im gewählten Zeitraum · gesamt ' + ges.toLocaleString("de-DE") + ' km gefahren</h3>' +
+    tabelle(["Fahrer","Fahrten","Stopps","LS zugestellt","km gefahren"], zs, "Keine Fahrten im gewählten Zeitraum.") +
     '<h3 style="margin:20px 0 8px">Einzelne Fahrten</h3>' +
-    tabelle(["Tag","Fahrer","Tour","Abfahrt","Tour gewählt","Erster LS geladen","Erster Kunde","Letzter LS","Dauer","Stopps","LS geladen","LS zugestellt","km (ca.)","Probleme"], z, "Keine Touren im gewählten Zeitraum.") +
-    '<p class="hinweis" style="margin-top:8px">km sind geschätzt (kein GPS): Lager Handewitt → Kunden in der Reihenfolge der Scans → zurück, Luftlinie zwischen den Postleitzahlen × ' + String(UMWEG).replace(".",",") + '. Kunden in derselben PLZ zählen 0 km dazwischen.</p>';
+    tabelle(["Tag","Fahrer","Tour","Abfahrt","Tour gewählt","Erster LS geladen","Erster Kunde","Letzter LS","Dauer","Stopps","LS geladen","LS zugestellt","Fahrzeug","Probleme"], z, "Keine Touren im gewählten Zeitraum.") +
+    '<p class="hinweis" style="margin-top:8px">km gefahren = aus den km-Ständen, die die Fahrer morgens beim Einchecken eintragen (Reiter „Fahrzeuge &amp; km“). Die km eines Tages stehen nach dem nächsten Einchecken fest.</p>';
 }
 function probleme(){
   const z = scans.filter(istProblem).map(s => [
