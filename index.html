@@ -187,7 +187,7 @@ label{font-size:15px;color:#374151;font-weight:600}
 <section id="s-scan" class="screen">
   <div class="pad">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
-      <span id="sc-kopf" style="font-size:18px;font-weight:800"></span>
+      <span id="sc-kopf" style="display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:12px;font-size:20px;font-weight:800;color:#fff"></span>
       <span id="sc-sync" class="chip chip-on" style="background:#1f2937"></span>
     </div>
     <div id="sc-kunde" class="ok-kunde" style="display:none"></div>
@@ -600,10 +600,17 @@ function routeHinweis(){
 }
 
 // ---------- Scanner ----------
+// Oben im Scanner groß: für welche Tour und Abfahrt gerade gescannt wird
+function scanKopf(){
+  const k = $("sc-kopf"); if (!k || !S) return;
+  k.style.background = tourFarbe(S.tour);
+  const ab = L && L.abfahrt ? parseInt(L.abfahrt, 10) + "-Uhr-Tour" : "Abfahrt beim ersten LS";
+  k.innerHTML = esc(S.tour || "") + ' <span style="font-weight:600;font-size:16px;opacity:.95">· ' + esc(ab) + '</span>';
+}
 function scannerSeite(modus){
   scanModus = modus;
   $("manuell").style.display = "none";
-  $("sc-kopf").textContent = (S.tour||"") + " · " + S.name;
+  scanKopf();
   $("sc-kunde").style.display = aktKunde && modus==="ls" ? "block" : "none";
   if (aktKunde) { const kh = aktKunde.typ==="UE" ? null : kunde(aktKunde.kd);
     $("sc-kunde").textContent = "✓ " + (aktKunde.typ==="UE" ? "Übergabe: " : "Kunde: ") + aktKunde.name + (aktKunde.typ==="UE" ? "" : " (" + aktKunde.kd + ")") + (kh && kh.hinweis ? "\nHinweis: " + kh.hinweis : "");
@@ -717,6 +724,7 @@ async function einladen(c){
     const a = await abfahrtBestimmen();
     if (L.ls[c.beleg]) return;
     if (a !== L.abfahrt) { L.abfahrt = a; save("fsa_ladung", L); toast("Abfahrt " + a + " Uhr", 2000); }
+    scanKopf();
   }
   const kt = tourenAus(c.tour);
   // Insel-LS gehen über die Übergabe in Niebüll: auf den NF-Touren keine Tour-Warnung
