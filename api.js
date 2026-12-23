@@ -12,16 +12,16 @@
   function demoEintrag(id) { return demoPw()[id] || { pw: "1234", muss: true }; }
 
   // Demo-Kundenliste: Kunden und Nummern aus der Touren-Änderungsliste, ohne Straßen.
-  // PLZ nur für das Insel-Beispiel. KFZ Technik Lorenz (Süd) zeigt die Warnung „falsche Tour“.
+  // PLZ für die km-Schätzung. KFZ Technik Lorenz (Süd) zeigt die Warnung „falsche Tour“.
   const DEMO_KUNDEN = [
-    ["100303","Neumann & Ebsen","","","Handewitt","NF 2"],
-    ["100873","Autoeck Weiche GmbH","","","Flensburg","NF 2"],
-    ["101338","AutoXpert Technik GmbH","","","Flensburg","NF 2"],
-    ["100503","Autohaus Fräter GmbH","","","Flensburg","NF 2"],
-    ["100973","Auto Jessen","","","Flensburg","NF 2"],
-    ["100665","H3 meine Autowerkstatt","","","Behrendorf","NF 2"],
+    ["100303","Neumann & Ebsen","","24983","Handewitt","NF 2"],
+    ["100873","Autoeck Weiche GmbH","","24941","Flensburg","NF 2"],
+    ["101338","AutoXpert Technik GmbH","","24941","Flensburg","NF 2"],
+    ["100503","Autohaus Fräter GmbH","","24941","Flensburg","NF 2"],
+    ["100973","Auto Jessen","","24941","Flensburg","NF 2"],
+    ["100665","H3 meine Autowerkstatt","","25850","Behrendorf","NF 2"],
     ["101606","Sylter Autoklinik","","25980","Sylt","NF 2"],
-    ["101494","KFZ Technik Lorenz","","","Busdorf","Süd"]
+    ["101494","KFZ Technik Lorenz","","24866","Busdorf","Süd"]
   ].map(([kundennummer,name,strasse,plz,ort,tour]) => ({kundennummer,name,strasse,plz,ort,tour}));
   function demoKunden() {
     try { return JSON.parse(localStorage.getItem("fsa_demo_kunden")) || DEMO_KUNDEN; } catch (e) { return DEMO_KUNDEN; }
