@@ -222,9 +222,9 @@ function kundenliste(){
     <div class="box" style="padding:16px;display:flex;flex-direction:column;gap:10px">
       <b>Neue Liste einfügen</b>
       <p class="hinweis">Aus Abisco oder Excel kopieren, eine Zeile pro Kunde. Am einfachsten den Abisco-Export samt Überschriftenzeile (Spalten <b>Nummer, Name, Touren, Ort, PLZ, Straße, Branche</b> werden erkannt, weitere Spalten wie Umsatz oder E-Mail ignoriert). Ohne Überschrift gilt: Kundennummer · Name · Straße · PLZ · Ort · Tour · Hinweis. „Branche“ wird als Hinweis für die Fahrer übernommen (Box-Nummer, Anlieferhinweise). Achtung: Excel entfernt führende Nullen. Die Kundennummern müssen genau so aussehen wie auf dem Lieferschein.</p>
-      <textarea id="kl-text" style="min-height:180px;border:1px solid #d1d5db;border-radius:10px;padding:10px;font:14px/1.5 ui-monospace,Consolas,monospace" oninput="kundenPruefen()"></textarea>
-      <div id="kl-info" class="hinweis"></div>
-      <div><button class="btn an" id="kl-btn" onclick="kundenSpeichern()" disabled>Kundenliste ersetzen</button></div>
+      <textarea id="kl-text" style="min-height:180px;border:1px solid #d1d5db;border-radius:10px;padding:10px;font:14px/1.5 ui-monospace,Consolas,monospace" oninput="kundenPruefen()" onpaste="setTimeout(kundenPruefen,50)">${esc(window._klText||"")}</textarea>
+      <div id="kl-info" class="hinweis">${esc(window._klInfo||"")}</div>
+      <div><button class="btn an" id="kl-btn" onclick="kundenSpeichern()" ${kundenNeu && kundenNeu.length ? "" : "disabled"}>Kundenliste ersetzen</button></div>
     </div>
     ${kundenBestand && kundenBestand.length ? tabelle(["Kd-Nr.","Name","Straße","PLZ","Ort","Tour","Hinweis"], kundenBestand.slice(0,500).map(k=>[k.kundennummer,k.name||"",k.strasse||"",k.plz||"",k.ort||"",tourZelle(k.tour),H(esc(k.hinweis||""),"wrap")]), "") + (kundenBestand.length>500?'<p class="hinweis">Gezeigt werden die ersten 500.</p>':"") : ""}
   </div>`;
@@ -242,6 +242,7 @@ const SPALTEN = {
 };
 function zelle(v){ v = String(v==null?"":v).trim(); return /^\d+\.0$/.test(v) ? v.slice(0,-2) : v; }
 function kundenPruefen(){
+  window._klText = $("kl-text").value;      // bleibt erhalten, wenn die Seite sich neu aufbaut
   const zeilen = $("kl-text").value.split(/\r?\n/).filter(z=>z.trim());
   const liste = [], fehler = [];
   if (!zeilen.length) { kundenNeu = []; $("kl-info").textContent = ""; $("kl-btn").disabled = true; return; }
@@ -266,11 +267,12 @@ function kundenPruefen(){
   const ohneTour = liste.filter(k=>!k.tour).length, ohneOrt = liste.filter(k=>!k.ort).length;
   $("kl-info").textContent = liste.length ? liste.length + " Kunden erkannt" + (ohneTour?", " + ohneTour + " ohne Tour":"") + (ohneOrt?", " + ohneOrt + " ohne Ort":"") + (fehler.length?". Übersprungen (keine gültige Kundennummer): Zeile " + fehler.slice(0,20).join(", "):"") + "." : "Keine Kunden erkannt.";
   $("kl-btn").disabled = !liste.length;
+  window._klInfo = $("kl-info").textContent;
 }
 async function kundenSpeichern(){
   if (!kundenNeu || !kundenNeu.length) return;
   $("kl-btn").disabled = true;
-  try { const n = await fsaApi.bueroKundenImport(A.token, kundenNeu); kundenBestand = null; $("kl-info").textContent = n + " Kunden gespeichert. Die Fahrer-Handys holen die neue Liste beim nächsten Anmelden oder bei der Tourwahl."; setTimeout(()=>tab("kundenliste"), 1500); }
+  try { const n = await fsaApi.bueroKundenImport(A.token, kundenNeu); kundenBestand = null; window._klText = ""; kundenNeu = null; window._klInfo = n + " Kunden gespeichert."; $("kl-info").textContent = n + " Kunden gespeichert. Die Fahrer-Handys holen die neue Liste beim nächsten Anmelden oder bei der Tourwahl."; setTimeout(()=>tab("kundenliste"), 1500); }
   catch(e){ $("kl-info").textContent = "Speichern fehlgeschlagen: " + e.message; $("kl-btn").disabled = false; }
 }
 
