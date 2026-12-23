@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test-QR-Codes Fahrer-Scan</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#111827;background:#f3f4f6}
+.kopf{max-width:900px;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:8px}
+h1{margin:0;font-size:24px}
+p{margin:0;color:#374151;font-size:15px}
+.btn{min-height:44px;border-radius:10px;border:0;background:#111827;color:#fff;padding:0 16px;font-weight:600;font-size:15px;cursor:pointer;align-self:flex-start}
+.raster{max-width:900px;margin:0 auto;padding:0 20px 40px;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.code{background:#fff;border-radius:12px;border:2px solid #e5e7eb;padding:12px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;break-inside:avoid}
+.code svg{width:150px;height:150px}
+.art{font-size:12px;font-weight:800;padding:3px 8px;border-radius:999px}
+.kd{background:#dcfce7;color:#14532d}.ls{background:#dbeafe;color:#1e3a8a}.ue{background:#ffedd5;color:#7c2d12}.fremd{background:#fee2e2;color:#7f1d1d}
+.name{font-weight:700;font-size:14px}
+.klein{font-size:12px;color:#4b5563}
+h2{max-width:900px;margin:10px auto 6px;padding:0 20px;font-size:18px}
+@media print{.btn{display:none}body{background:#fff}.code{border:1px solid #9ca3af}}
+</style>
+</head>
+<body>
+<div class="kopf">
+  <h1>Test-QR-Codes für die Fahrer-App</h1>
+  <p>Ausdrucken oder auf einem zweiten Bildschirm öffnen und mit dem Handy scannen. Kunden und Kundennummern stammen aus der Touren-Änderungsliste, die Belegnummern sind ausgedacht. Die LS-Codes enthalten wie in Abisco nur Belegnummer, Kundennummer, Datum und Zugriffscode; Name, Ort und Tour holt die App aus der Kundenliste.</p>
+  <p><b>Ablauf:</b> Peer Jessen antippen → Startcode 1234 → eigenen 4-stelligen Code festlegen (z. B. 4826) → Tour NF 2 → „LS einladen“ → alle blauen LS scannen (der rote kommt von Tour Süd und löst die Warnung aus) → „Kunde scannen“ → grüner Kunden-Code → passender blauer LS.</p>
+  <button class="btn" onclick="window.print()">Drucken</button>
+</div>
+<div id="inhalt"></div>
+<script src="vendor/qrcode.js"></script>
+<script>
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const svg = t => { const q = qrcode(0,"M"); q.addData(t,"Byte"); q.make(); return q.createSvgTag({cellSize:4,margin:2,scalable:true}); };
+// So druckt Abisco den QR: CA|LS|[BLGNR]|[KNR]|[BLGD]|[BLGZC]. Name, Ort und Tour kommen aus der Kundenliste.
+const LS = (b,kd) => "CA|LS|"+b+"|"+kd+"|22.12.2026|TEST"+b.slice(-3);
+const gruppen = [
+  ["Lieferscheine (im Lager einladen)", [
+    ["ls","LS 26004711",LS("26004711","100303"),"Neumann & Ebsen"],
+    ["ls","LS 26004712",LS("26004712","100873"),"Autoeck Weiche GmbH"],
+    ["ls","LS 26004713",LS("26004713","100873"),"Autoeck Weiche GmbH (2. LS)"],
+    ["ls","LS 26004714",LS("26004714","101338"),"AutoXpert Technik GmbH"],
+    ["ls","LS 26004715",LS("26004715","100503"),"Autohaus Fräter GmbH"],
+    ["ls","LS 26004717",LS("26004717","100665"),"H3 meine Autowerkstatt"],
+    ["ue","LS 26004718 · Insel",LS("26004718","101606"),"Sylter Autoklinik (über Niebüll)"],
+    ["fremd","LS 26004719 · Tour Süd",LS("26004719","101494"),"Falsche Tour → Warnung"]
+  ]],
+  ["Kunden-Aufkleber (beim Kunden am Eingang)", [
+    ["kd","Kunde 100303","CA|KD|100303|Neumann & Ebsen","Neumann & Ebsen"],
+    ["kd","Kunde 100873","CA|KD|100873|Autoeck Weiche GmbH","Autoeck Weiche GmbH"],
+    ["kd","Kunde 101338","CA|KD|101338|AutoXpert Technik GmbH","AutoXpert Technik GmbH"],
+    ["kd","Kunde 100503","CA|KD|100503|Autohaus Fräter GmbH","Autohaus Fräter GmbH"],
+    ["kd","Kunde 100665","CA|KD|100665|H3 meine Autowerkstatt","H3 meine Autowerkstatt"],
+    ["ue","Übergabe Niebüll","CA|UE|NFL|Nordfriesland Logistik","Nordfriesland Logistik"]
+  ]]
+];
+document.getElementById("inhalt").innerHTML = gruppen.map(([titel, liste]) =>
+  "<h2>"+esc(titel)+"</h2><div class='raster'>" + liste.map(([k,art,code,name]) =>
+    "<div class='code'><span class='art "+k+"'>"+esc(art)+"</span>"+svg(code)+"<span class='name'>"+esc(name)+"</span></div>").join("") + "</div>").join("");
+</script>
+</body>
+</html>

@@ -1,0 +1,179 @@
+// Verbindung zur Datenbank (Supabase) – im Demo-Modus alles im Browser (localStorage).
+(function () {
+  const C = window.FSA_CONFIG || {};
+  const DEMO = !C.SUPABASE_URL || !C.SUPABASE_ANON_KEY;
+  const DEMO_KEY = "fsa_demo_db";
+  const DEMO_FAHRER = ["Axel Tiefmann", "Denis Hedrich", "Dieter", "Hans Joachim Klein", "Klaus Bellmann",
+    "Max Bellmann", "Peer Jessen", "Sascha Ostendorf"].map((n, i) => ({ id: i + 1, name: n }));
+  // Demo: alle Fahrer haben den Startcode 1234 und legen danach ein eigenes Passwort fest.
+  function demoPw() {
+    try { return JSON.parse(localStorage.getItem("fsa_demo_pw")) || {}; } catch (e) { return {}; }
+  }
+  function demoEintrag(id) { return demoPw()[id] || { pw: "1234", muss: true }; }
+
+  // Demo-Kundenliste: Kunden und Nummern aus der Touren-Änderungsliste, ohne Straßen.
+  // PLZ nur für das Insel-Beispiel. KFZ Technik Lorenz (Süd) zeigt die Warnung „falsche Tour“.
+  const DEMO_KUNDEN = [
+    ["100303","Neumann & Ebsen","","","Handewitt","NF 2"],
+    ["100873","Autoeck Weiche GmbH","","","Flensburg","NF 2"],
+    ["101338","AutoXpert Technik GmbH","","","Flensburg","NF 2"],
+    ["100503","Autohaus Fräter GmbH","","","Flensburg","NF 2"],
+    ["100973","Auto Jessen","","","Flensburg","NF 2"],
+    ["100665","H3 meine Autowerkstatt","","","Behrendorf","NF 2"],
+    ["101606","Sylter Autoklinik","","25980","Sylt","NF 2"],
+    ["101494","KFZ Technik Lorenz","","","Busdorf","Süd"]
+  ].map(([kundennummer,name,strasse,plz,ort,tour]) => ({kundennummer,name,strasse,plz,ort,tour}));
+  function demoKunden() {
+    try { return JSON.parse(localStorage.getItem("fsa_demo_kunden")) || DEMO_KUNDEN; } catch (e) { return DEMO_KUNDEN; }
+  }
+
+  function demoDb() {
+    try { return JSON.parse(localStorage.getItem(DEMO_KEY)) || { scans: [] }; }
+    catch (e) { return { scans: [] }; }
+  }
+  function demoSave(db) { localStorage.setItem(DEMO_KEY, JSON.stringify(db)); }
+
+  // Neue Supabase-Projekte haben einen "publishable key" (sb_publishable_…), ältere einen anon-Schlüssel (eyJ…).
+  // Als "Authorization" darf nur ein echtes Login-Token (JWT) mitgeschickt werden.
+  function kopf(token, extra) {
+    const h = Object.assign({ "apikey": C.SUPABASE_ANON_KEY }, extra || {});
+    const t = token && token !== "demo" ? token : (/^eyJ/.test(C.SUPABASE_ANON_KEY) ? C.SUPABASE_ANON_KEY : null);
+    if (t) h["Authorization"] = "Bearer " + t;
+    return h;
+  }
+
+  async function rpc(name, body, token) {
+    const r = await fetch(C.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/" + name, {
+      method: "POST",
+      headers: kopf(token, { "Content-Type": "application/json" }),
+      body: JSON.stringify(body || {})
+    });
+    if (!r.ok) {
+      let msg = "Fehler " + r.status;
+      try { const j = await r.json(); msg = j.message || msg; } catch (e) {}
+      const err = new Error(msg); err.status = r.status; throw err;
+    }
+    return r.json();
+  }
+
+  async function rest(path, token) {
+    const r = await fetch(C.SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/" + path, {
+      headers: kopf(token)
+    });
+    if (!r.ok) { const e = new Error("Fehler " + r.status); e.status = r.status; throw e; }
+    return r.json();
+  }
+
+  window.fsaApi = {
+    demo: DEMO,
+
+    async fahrerListe() {
+      if (DEMO) return DEMO_FAHRER.map(f => Object.assign({}, f, { muss_aendern: demoEintrag(f.id).muss }));
+      return rpc("fahrer_liste");
+    },
+
+    async pinPruefen(id, pin) {
+      if (DEMO) return demoEintrag(id).pw === pin;
+      return rpc("fahrer_pruefen", { p_id: id, p_pin: pin });
+    },
+
+    // Eigenes Passwort festlegen (mit Startcode oder altem Passwort). true = gespeichert.
+    async passwortAendern(id, alt, neu) {
+      if (DEMO) {
+        if (!/^\d{4}$/.test(neu)) throw new Error("Bitte genau 4 Ziffern");
+        if (demoEintrag(id).pw !== alt) return false;
+        const pw = demoPw(); pw[id] = { pw: neu, muss: false };
+        localStorage.setItem("fsa_demo_pw", JSON.stringify(pw)); return true;
+      }
+      return rpc("fahrer_passwort_aendern", { p_id: id, p_alt: alt, p_neu: neu });
+    },
+
+    // scans: Liste von Scan-Objekten. Gibt Anzahl gespeicherter zurück, wirft bei Fehler.
+    async scansSpeichern(id, pin, scans) {
+      if (DEMO) {
+        if (demoEintrag(id).pw !== pin) throw new Error("PIN falsch");
+        const db = demoDb();
+        const vorhanden = new Set(db.scans.map(s => s.client_id));
+        let n = 0;
+        scans.forEach(s => {
+          if (vorhanden.has(s.client_id)) return;
+          db.scans.push(Object.assign({}, s, { fahrer_id: id, empfangen: new Date().toISOString() }));
+          n++;
+        });
+        demoSave(db);
+        return n;
+      }
+      return rpc("scans_speichern", { p_id: id, p_pin: pin, p_scans: scans });
+    },
+
+    async kundenListe(id, pin) {
+      if (DEMO) { if (demoEintrag(id).pw !== pin) throw new Error("PIN falsch"); return demoKunden(); }
+      // Supabase liefert höchstens 1000 Zeilen pro Abruf, deshalb seitenweise
+      const alle = [];
+      for (let off = 0; off < 100000; off += 1000) {
+        const teil = await rpc("kunden_liste?order=kundennummer&limit=1000&offset=" + off, { p_id: id, p_pin: pin });
+        alle.push.apply(alle, teil); if (teil.length < 1000) break;
+      }
+      return alle;
+    },
+
+    // ---- Büro ----
+    async bueroKunden(token) {
+      if (DEMO) return demoKunden();
+      const alle = [];
+      for (let off = 0; off < 100000; off += 1000) {
+        const teil = await rest("kunden?select=*&order=kundennummer&limit=1000&offset=" + off, token);
+        alle.push.apply(alle, teil); if (teil.length < 1000) break;
+      }
+      return alle;
+    },
+
+    async bueroKundenImport(token, liste) {
+      if (DEMO) { localStorage.setItem("fsa_demo_kunden", JSON.stringify(liste)); return liste.length; }
+      return rpc("kunden_importieren", { p_liste: liste }, token);
+    },
+
+    async bueroLogin(email, passwort) {
+      if (DEMO) return { token: "demo", email: email || "demo" };
+      const r = await fetch(C.SUPABASE_URL.replace(/\/$/, "") + "/auth/v1/token?grant_type=password", {
+        method: "POST",
+        headers: { "apikey": C.SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email, password: passwort })
+      });
+      if (!r.ok) throw new Error("Anmeldung fehlgeschlagen");
+      const j = await r.json();
+      return { token: j.access_token, email: email, ablauf: Date.now() + (j.expires_in || 3600) * 1000 };
+    },
+
+    // Scans im Zeitraum [von, bis) als ISO-Zeiten
+    async bueroScans(token, vonIso, bisIso) {
+      if (DEMO) {
+        return demoDb().scans.filter(s => s.zeit >= vonIso && s.zeit < bisIso)
+          .sort((a, b) => a.zeit < b.zeit ? 1 : -1);
+      }
+      const alle = [];
+      for (let off = 0; off < 50000; off += 1000) {
+        const teil = await rest("scans?select=*&zeit=gte." + encodeURIComponent(vonIso) +
+          "&zeit=lt." + encodeURIComponent(bisIso) + "&order=zeit.desc&limit=1000&offset=" + off, token);
+        alle.push.apply(alle, teil);
+        if (teil.length < 1000) break;
+      }
+      return alle;
+    },
+
+    async bueroLetzteLieferung(token) {
+      if (DEMO) {
+        const m = {};
+        demoDb().scans.filter(s => s.art === "ls" && s.ergebnis === "ok" && s.kundennummer)
+          .forEach(s => { if (!m[s.kundennummer] || m[s.kundennummer].zeit < s.zeit) m[s.kundennummer] = s; });
+        return Object.values(m);
+      }
+      return rest("letzte_lieferung?select=*&order=zeit.desc&limit=5000", token);
+    },
+
+    async bueroFahrer(token) {
+      if (DEMO) return DEMO_FAHRER;
+      return rest("fahrer?select=id,name", token);
+    }
+  };
+})();

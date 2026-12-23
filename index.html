@@ -1,0 +1,832 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Clausen Fahrer-Scan</title>
+<meta name="claude:search" content="Handy-App für Auslieferungsfahrer: Name antippen, Tour wählen, Lieferscheine per QR-Code einladen und beim Kunden Kunden-QR und Lieferschein-QR scannen. Große grüne oder rote Rückmeldung, Gründe bei Problemen, Route in Google Maps. Testversion im Demo-Modus, ähnlich einer Zustell- oder Scanner-App.">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#f3f4f6;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#111827;-webkit-tap-highlight-color:transparent}
+button{font-family:inherit;cursor:pointer}
+.screen{display:none;min-height:100%;max-width:520px;margin:0 auto;flex-direction:column}
+.screen.on{display:flex}
+.pad{padding:20px;display:flex;flex-direction:column;gap:14px}
+h1{font-size:26px;margin:0;font-weight:800}
+h2{font-size:20px;margin:0;font-weight:700}
+.muted{color:#4b5563;font-size:15px}
+.btn{min-height:60px;border:0;border-radius:16px;font-size:19px;font-weight:600;padding:0 18px}
+.btn-dark{background:#111827;color:#fff}
+.btn-line{background:#fff;color:#111827;border:2px solid #d1d5db}
+.btn-red{background:#b91c1c;color:#fff}
+.btn:disabled{opacity:.45}
+.big{min-height:72px;font-size:20px}
+.card{background:#fff;border:1px solid #e5e7eb;border-radius:16px;padding:16px}
+.liste{display:flex;flex-direction:column;gap:10px}
+.wahl{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:62px;background:#fff;border:2px solid #e5e7eb;border-radius:14px;padding:0 18px;font-size:19px;font-weight:600;color:#111827;text-align:left}
+.wahl small{font-weight:400;color:#4b5563;font-size:14px}
+input.feld{width:100%;height:60px;border:2px solid #d1d5db;border-radius:14px;font-size:22px;padding:0 16px;font-family:inherit}
+label{font-size:15px;color:#374151;font-weight:600}
+.fehler{color:#b91c1c;font-weight:600;min-height:20px}
+/* Kopf der Tourliste */
+.kopf{color:#fff;padding:18px 20px;display:flex;flex-direction:column;gap:10px}
+.kopf .zeile{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.balken{height:10px;background:rgba(255,255,255,.3);border-radius:5px;overflow:hidden}
+.balken div{height:10px;background:#fff;border-radius:5px}
+.chip{font-size:13px;font-weight:600;padding:6px 10px;border-radius:999px;white-space:nowrap}
+.chip-off{background:#78350f;color:#fde68a}
+.chip-on{background:rgba(255,255,255,.2);color:#fff}
+.stopp{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:12px 12px 12px 14px;display:flex;align-items:center;gap:12px}
+.stopp.jetzt{border:3px solid #1d4ed8}
+.punkt{width:34px;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:15px;flex-shrink:0}
+.stopp .txt{display:flex;flex-direction:column;gap:2px;flex-grow:1;min-width:0}
+.stopp .name{font-size:17px;font-weight:600;overflow-wrap:break-word;hyphens:auto}
+.pfeile{display:flex;flex-direction:column;gap:4px;flex-shrink:0}
+.pfeile .mini{height:30px;width:40px;font-size:13px}
+.stopp .info{font-size:14px;color:#4b5563}
+.mini{width:44px;height:44px;border-radius:12px;border:1px solid #d1d5db;background:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.fuss{position:sticky;bottom:0;background:#f3f4f6;padding:12px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+.zweier{display:flex;gap:10px}.zweier>*{flex:1}
+/* Scanner dunkel */
+#s-scan{background:#0b0f14;color:#f9fafb}
+#s-scan .pad{flex-grow:1}
+#reader{width:100%;border-radius:20px;overflow:hidden;background:#1f2937;min-height:300px;position:relative}
+#reader video{width:100%!important;display:block}
+.ok-kunde{background:#14532d;color:#dcfce7;border-radius:14px;padding:12px 14px;font-size:15px}
+.dark-btn{background:#374151;color:#f9fafb}
+.manuell{display:none;flex-direction:column;gap:10px}
+/* Ampel */
+.ampel{border-radius:20px;padding:28px 20px;display:flex;flex-direction:column;align-items:center;gap:10px;color:#fff;text-align:center}
+.gruen{background:#15803d}.rot{background:#b91c1c}
+.hinweis{background:#fef3c7;color:#78350f;border-radius:16px;padding:14px 16px;font-weight:600}
+.zwei{display:flex;gap:10px}.zwei>div{flex:1;background:#fff;border-radius:14px;padding:12px;border:2px solid #15803d}
+.zwei>div.falsch{border-color:#b91c1c}
+.toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:#111827;color:#fff;padding:14px 18px;border-radius:14px;font-size:17px;font-weight:600;max-width:90%;text-align:center;display:none;z-index:9;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.banner{background:#fef3c7;color:#78350f;padding:12px 16px;border-radius:12px;font-weight:600}
+.dlg-bg{position:fixed;inset:0;background:rgba(17,24,39,.6);display:none;align-items:flex-end;justify-content:center;z-index:20;padding:16px}
+.dlg{background:#fff;border-radius:20px;padding:20px;max-width:480px;width:100%;display:flex;flex-direction:column;gap:12px;color:#111827}
+.dlg p{margin:0;font-size:18px;white-space:pre-line}
+.foto{display:none}
+.demo{background:#ede9fe;color:#4c1d95;text-align:center;font-size:13px;padding:6px}
+.ende-ls{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.gruende{display:flex;flex-wrap:wrap;gap:8px}
+.gruende button{min-height:44px;border-radius:10px;border:2px solid #d1d5db;background:#fff;font-size:15px;font-weight:600;padding:0 12px}
+.gruende button.an{border-color:#111827;background:#111827;color:#fff}
+</style>
+</head>
+<body>
+<div id="demo" class="demo" style="display:none">Demo-Modus: Daten bleiben nur auf diesem Gerät · <a href="testcodes.html" target="_blank" style="color:#4c1d95">Test-Codes</a> · <a href="uebersicht.html" target="_blank" style="color:#4c1d95">Büro-Übersicht</a></div>
+
+<!-- 1. Anmelden: Name antippen -->
+<section id="s-login" class="screen">
+  <div class="pad">
+    <h1>Wer fährt?</h1>
+    <p class="muted" style="margin:0">Tippe auf deinen Namen.</p>
+    <div id="fahrerliste" class="liste"></div>
+    <p id="login-fehler" class="fehler"></p>
+  </div>
+</section>
+
+<!-- 2. Passwort eingeben (beim ersten Mal den Startcode vom Büro) -->
+<section id="s-passwort" class="screen">
+  <div class="pad">
+    <button class="btn btn-line" onclick="zeige('s-login')" style="align-self:flex-start;min-height:44px">‹ Zurück</button>
+    <h1 id="pw-titel">Code</h1>
+    <p id="pw-text" class="muted" style="margin:0"></p>
+    <label for="pw1" id="pw1-label">Code</label>
+    <input id="pw1" class="feld" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" style="letter-spacing:12px;font-size:30px;text-align:center" autocomplete="current-password" onkeydown="if(event.key==='Enter')passwortOk()">
+    <p id="pw-fehler" class="fehler"></p>
+    <button class="btn btn-dark big" onclick="passwortOk()">Weiter</button>
+  </div>
+</section>
+
+<!-- 2b. Eigenes Passwort festlegen -->
+<section id="s-neupw" class="screen">
+  <div class="pad">
+    <h1>Eigenen Code festlegen</h1>
+    <p class="muted" style="margin:0">Denk dir einen 4-stelligen Code aus und merk ihn dir. Ab jetzt meldest du dich damit an. Nicht erlaubt: 1234, 0000 und ähnlich einfache Codes.</p>
+    <label for="np1">Neuer Code</label>
+    <input id="np1" class="feld" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" style="letter-spacing:12px;font-size:30px;text-align:center" autocomplete="new-password">
+    <label for="np2">Neuen Code wiederholen</label>
+    <input id="np2" class="feld" type="password" autocomplete="new-password">
+    <p id="np-fehler" class="fehler"></p>
+    <button class="btn btn-dark big" onclick="neuesPasswortOk()">Speichern</button>
+  </div>
+</section>
+
+<!-- 3. Tour für heute wählen -->
+<section id="s-tour" class="screen">
+  <div class="pad">
+    <h1>Welche Tour fährst du heute?</h1>
+    <p class="muted" style="margin:0" id="tour-hallo"></p>
+    <div id="tourliste" class="liste"></div>
+    <button class="btn btn-line" onclick="abmelden()">Abmelden</button>
+  </div>
+</section>
+
+<!-- 4. Tourliste (Variante B) -->
+<section id="s-home" class="screen">
+  <header id="kopf" class="kopf">
+    <div class="zeile">
+      <span id="k-tour" style="font-size:24px;font-weight:800"></span>
+      <span id="k-sync" class="chip chip-on"></span>
+    </div>
+    <div class="balken"><div id="k-balken" style="width:0"></div></div>
+    <div class="zeile"><span id="k-stand" style="font-size:14px"></span><span id="k-fahrer" style="font-size:14px"></span></div>
+  </header>
+  <div class="pad" style="padding-top:14px;flex-grow:1">
+    <div id="alt-banner" class="banner" style="display:none"></div>
+    <div id="leer" class="card" style="display:none">
+      <h2>Noch keine Lieferscheine geladen</h2>
+      <p class="muted">Tippe auf „LS einladen“ und scanne alle Lieferscheine, die du mitnimmst.</p>
+    </div>
+    <div id="stopps" class="liste"></div>
+    <div class="zweier">
+      <button class="btn btn-line" onclick="startBeladen()">LS einladen</button>
+      <a id="btn-route" class="btn btn-line" href="#" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none" onclick="return routeHinweis()">Route in Maps</a>
+    </div>
+    <button class="btn btn-line" onclick="tourEnde()">Tour beenden</button>
+    <button class="btn btn-line" style="min-height:48px;font-size:16px" onclick="tourWechseln()">Andere Tour wählen / Abmelden</button>
+  </div>
+  <div class="fuss">
+    <button class="btn btn-dark big" onclick="startKunde()">Kunde scannen</button>
+  </div>
+</section>
+
+<!-- 5. Scanner (Variante C, dunkel) -->
+<section id="s-scan" class="screen">
+  <div class="pad">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <span id="sc-kopf" style="font-size:18px;font-weight:800"></span>
+      <span id="sc-sync" class="chip chip-on" style="background:#1f2937"></span>
+    </div>
+    <div id="sc-kunde" class="ok-kunde" style="display:none"></div>
+    <div>
+      <div id="sc-schritt" style="font-size:14px;color:#9ca3af"></div>
+      <div id="sc-titel" style="font-size:26px;font-weight:800"></div>
+    </div>
+    <div id="reader"></div>
+    <div id="sc-info" style="font-size:15px;color:#d1d5db;text-align:center"></div>
+    <label id="foto-btn" class="btn foto" style="background:#f9fafb;color:#111827;align-items:center;justify-content:center">
+      Foto vom QR-Code machen
+      <input id="foto-input" type="file" accept="image/*" capture="environment" style="display:none" onchange="fotoGewaehlt(this)">
+    </label>
+    <div id="manuell" class="manuell">
+      <label for="manuell-nr" style="color:#e5e7eb">Kundennummer eintippen</label>
+      <input id="manuell-nr" class="feld" inputmode="numeric" placeholder="z. B. 100503">
+      <button class="btn btn-dark" style="background:#f9fafb;color:#111827" onclick="manuellOk()">Übernehmen</button>
+    </div>
+    <div class="zweier">
+      <button id="btn-licht" class="btn dark-btn" style="flex:0 0 64px" aria-label="Taschenlampe" onclick="licht()">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#f9fafb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2h8v5l-2 3v12h-4V10L8 7z"></path></svg>
+      </button>
+      <button id="btn-sc-zweit" class="btn dark-btn"></button>
+    </div>
+    <button class="btn dark-btn" style="min-height:52px" onclick="scanZurueck()">Zurück zur Tour</button>
+  </div>
+</section>
+
+<!-- 6. Passt (Variante A) -->
+<section id="s-ok" class="screen" style="background:#fff">
+  <div class="pad" style="flex-grow:1">
+    <div class="ampel gruen">
+      <svg width="88" height="88" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M7 12.5l3.2 3.2L17 9"></path></svg>
+      <span style="font-size:44px;font-weight:800">Passt</span>
+      <span id="ok-text" style="font-size:16px"></span>
+    </div>
+    <div class="card"><div class="muted">Kunde</div><div id="ok-kunde" style="font-size:20px;font-weight:600"></div><div id="ok-ls" class="muted"></div></div>
+    <div id="ok-rest" class="hinweis"></div>
+  </div>
+  <div class="fuss" style="background:#fff">
+    <button class="btn btn-dark big" onclick="startLs()">Nächsten LS scannen</button>
+    <button class="btn btn-line" onclick="kundeFertig()">Fertig bei diesem Kunden</button>
+  </div>
+</section>
+
+<!-- 7. Passt nicht / Problem (Variante D) -->
+<section id="s-falsch" class="screen" style="background:#fafaf9">
+  <div class="pad" style="flex-grow:1">
+    <div id="f-karten" class="zwei"></div>
+    <div class="ampel rot" style="flex-direction:row;text-align:left;padding:20px">
+      <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" style="flex-shrink:0"><circle cx="12" cy="12" r="10"></circle><path d="M8 8l8 8M16 8l-8 8"></path></svg>
+      <div><div id="f-titel" style="font-size:24px;font-weight:800"></div><div id="f-text" style="font-size:15px"></div></div>
+    </div>
+    <h2 style="font-size:17px">Was ist los? Bitte Grund antippen:</h2>
+    <div id="f-gruende" class="liste"></div>
+    <div id="f-sonst" style="display:none;flex-direction:column;gap:8px">
+      <label for="f-sonst-text">Was ist passiert?</label>
+      <input id="f-sonst-text" class="feld" style="font-size:18px">
+      <button class="btn btn-dark" onclick="grundSpeichern('Sonstiges')">Speichern</button>
+    </div>
+  </div>
+</section>
+
+<!-- 8. Tour beenden -->
+<section id="s-ende" class="screen">
+  <div class="pad">
+    <h1>Tour beenden</h1>
+    <p id="ende-text" class="muted" style="margin:0"></p>
+    <div id="ende-liste" class="liste"></div>
+    <p id="ende-fehler" class="fehler"></p>
+    <button class="btn btn-dark big" onclick="tourAbschliessen()">Tour abschließen</button>
+    <button class="btn btn-line" onclick="zeigeHome()">Zurück</button>
+  </div>
+</section>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="dlg-bg" class="dlg-bg"><div class="dlg" role="dialog" aria-modal="true">
+  <p id="dlg-text"></p>
+  <input id="dlg-input" class="feld" style="display:none;font-size:18px" aria-label="Eingabe">
+  <button id="dlg-ja" class="btn btn-dark"></button>
+  <button id="dlg-nein" class="btn btn-line"></button>
+</div></div>
+
+<script src="config.js"></script>
+<script src="api.js"></script>
+<script src="vendor/html5-qrcode.min.js"></script>
+<script src="vendor/jsQR.js"></script>
+<script>
+const C = window.FSA_CONFIG;
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const heute = () => { const d = new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
+const uhr = iso => new Date(iso).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
+// Abisco schreibt Touren z. B. als "Tour NF 2 (ab 10 H)", "Tour Süd, Tour NF 2" oder "NF 1 3x am Tag 7/10/13 Uhr".
+// Daraus die echten Touren herausziehen: NF 1/2, Angeln 1/2, Süd, RD.
+function tourenAus(text){
+  const t = String(text||""), erg = new Set();
+  t.replace(/NF\s*([12])\b/gi, (_, n) => { erg.add("NF" + n); return _; });
+  t.replace(/Angeln\s*([12])\b/gi, (_, n) => { erg.add("ANGELN" + n); return _; });
+  if (/S(ü|ue)d/i.test(t)) erg.add("SUED");
+  if (/\bRD\b/.test(t)) erg.add("RD");
+  return Array.from(erg);
+}
+const tourKey = t => String(t||"").replace(/^\s*tour\s*/i,"").replace(/\s+/g,"").toUpperCase().replace(/Ü/g,"UE");
+function tourFarbe(t){ const k = (tourKey(t).match(/^[A-Z]+/)||[""])[0]; return C.TOUR_FARBEN[k] || "#111827"; }
+function vib(m){ try{ navigator.vibrate && navigator.vibrate(m); }catch(e){} }
+function load(k,d){ try{ const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; }catch(e){ return d; } }
+function save(k,v){ localStorage.setItem(k, JSON.stringify(v)); }
+function uid(){ return (crypto.randomUUID ? crypto.randomUUID() : Date.now()+"-"+Math.random().toString(16).slice(2)); }
+function toast(t, ms){ const e=$("toast"); e.textContent=t; e.style.display="block"; clearTimeout(toast._t); toast._t=setTimeout(()=>e.style.display="none", ms||2200); }
+
+// Eigene Rückfrage statt confirm()/prompt() (funktioniert überall, auch in eingebetteten Seiten)
+function frage(text, ja, nein, eingabe){
+  return new Promise(res => {
+    $("dlg-text").textContent = text; $("dlg-ja").textContent = ja || "Ja"; $("dlg-nein").textContent = nein || "Abbrechen";
+    const inp = $("dlg-input"); inp.style.display = eingabe ? "block" : "none"; inp.value = "";
+    $("dlg-bg").style.display = "flex"; if (eingabe) setTimeout(()=>inp.focus(), 50);
+    const zu = v => { $("dlg-bg").style.display = "none"; res(v); };
+    $("dlg-ja").onclick = () => zu(eingabe ? inp.value.trim() : true);
+    $("dlg-nein").onclick = () => zu(eingabe ? null : false);
+  });
+}
+let S = load("fsa_session", null);          // {id,name,pin,tour,tourDatum}
+let L = load("fsa_ladung", null);           // {tour,datum,ls:{beleg:{...}},reihe:[key]}
+let Q = load("fsa_queue", []);              // noch nicht gesendete Scans
+let fahrer = load("fsa_fahrer_cache", []);
+let gewaehlt = null;                        // Fahrer beim Anmelden
+let aktKunde = null;                        // {key,kd,name,typ,manuell}
+let letzterLs = null, scanModus = null, scanner = null, lichtAn = false, letzterCode = "", letzteZeit = 0;
+
+if (fsaApi.demo) $("demo").style.display = "block";
+
+function zeige(id){ document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("on", s.id===id)); window.scrollTo(0,0); if(id!=="s-scan") stopScanner(); }
+
+// ---------- Kundenliste (Name, Adresse, PLZ, Tour je Kundennummer) ----------
+// Der Abisco-QR kann nur Belegnummer, Kundennummer, Datum usw. Alles andere kommt aus der Kundenliste,
+// die das Büro in der Übersicht hochlädt. Im Handy wird sie für den Offline-Betrieb gespeichert.
+let KUNDEN = load("fsa_kunden", {});
+async function kundenLaden(){
+  try {
+    const liste = await fsaApi.kundenListe(S.id, S.pin);
+    const m = {}; liste.forEach(k => m[String(k.kundennummer).trim()] = k);
+    if (Object.keys(m).length) { KUNDEN = m; save("fsa_kunden", KUNDEN); }
+  } catch (e) { /* offline: gespeicherte Liste verwenden */ }
+  ladungAuffrischen();
+}
+// Bereits eingeladene LS mit der (neuen) Kundenliste ergänzen
+function anreichern(x){
+  const k = kunde(x.kd); if (!k) return;
+  const plz = String(k.plz||"").trim();
+  Object.assign(x, { name:(k.name||"").trim(), hinweis:(k.hinweis||"").trim(), ort:(k.ort||"").trim(), strasse:(k.strasse||"").trim(), plz:plz,
+                     tour:(k.tour||"").trim(), unbekannt:!k.name, insel: C.INSEL_PLZ.indexOf(plz) >= 0 });
+}
+function ladungAuffrischen(){
+  if (!L || !L.ls) return;
+  let geaendert = false;
+  Object.values(L.ls).forEach(x => { if (x.unbekannt && x.status === "geladen" && kunde(x.kd)) { anreichern(x); geaendert = true; } });
+  if (geaendert) { save("fsa_ladung", L); if ($("s-home").classList.contains("on")) zeigeHome(); }
+}
+function kunde(kd){ return KUNDEN[String(kd||"").trim()] || null; }
+
+// ---------- Codes lesen ----------
+// LS:       CA|LS|[BLGNR]|[KNR]|[BLGD]|[BLGZC]   (Abisco: QR-Code für Drittlösungen)
+// Kunde:    CA|KD|Kundennummer|Name               (Aufkleber am Eingang)
+// Übergabe: CA|UE|NFL|Name                        (Aufkleber bei Nordfriesland Logistik)
+function lesen(text){
+  const p = String(text||"").trim().split("|");
+  if (p[0] !== "CA") return null;
+  if (p[1] === "LS" && p[2]) {
+    const kd = (p[3]||"").trim(), k = kunde(kd) || {};
+    const plz = String(k.plz||"").trim();
+    return { typ:"LS", beleg:p[2].trim(), kd:kd, datum:(p[4]||"").trim(),
+             tour:(k.tour||"").trim(), plz:plz, ort:(k.ort||"").trim(), strasse:(k.strasse||"").trim(),
+             name:(k.name||"").trim(), hinweis:(k.hinweis||"").trim(), unbekannt: !k.name, insel: C.INSEL_PLZ.indexOf(plz) >= 0 };
+  }
+  if (p[1] === "KD" && p[2]) { const kd = p[2].trim(), k = kunde(kd) || {}; return { typ:"KD", kd:kd, name:(k.name || p.slice(3).join("|")).trim() }; }
+  if (p[1] === "UE") return { typ:"UE", kd:"UE-"+(p[2]||"NFL"), name:p.slice(3).join("|").trim() || C.UEBERGABE.name };
+  return null;
+}
+const gruppenKey = ls => ls.insel ? "UE" : ls.kd;
+
+// ---------- Scans merken und senden ----------
+function merke(scan){
+  scan.client_id = uid(); scan.zeit = new Date().toISOString(); scan.fahrer_id = S.id;
+  scan.tour = scan.tour || (S && S.tour) || null;
+  Q.push(scan); save("fsa_queue", Q); syncAnzeige(); senden();
+}
+let sendetGerade = false, e_pin = false;
+async function senden(){
+  e_pin = false;
+  if (sendetGerade || !Q.length || !S) return;
+  sendetGerade = true;
+  try {
+    const meine = Q.filter(s => s.fahrer_id === S.id);
+    if (!meine.length) { sendetGerade = false; return; }
+    const paket = meine.slice(0, 200).map(s => { const k = Object.assign({}, s, { offline: s.offline || !navigator.onLine }); delete k.fahrer_id; return k; });
+    await fsaApi.scansSpeichern(S.id, S.pin, paket);
+    const ids = new Set(paket.map(s=>s.client_id));
+    Q = Q.filter(s => !ids.has(s.client_id)); save("fsa_queue", Q);
+    sendetGerade = false; syncAnzeige();
+    if (Q.some(s => s.fahrer_id === S.id)) setTimeout(senden, 50);   // Rest sofort hinterher
+    return;
+  } catch (e) {
+    Q.forEach(s => { if (s.fahrer_id === S.id) s.offline = true; }); save("fsa_queue", Q);
+    if (/PIN/.test(e.message)) { toast("Dein Code wurde geändert. Bitte neu anmelden.", 4000); e_pin = true; }
+  }
+  sendetGerade = false; syncAnzeige();
+  if (Q.length && navigator.onLine) setTimeout(senden, 20000);
+  if (e_pin) { S = null; localStorage.removeItem("fsa_session"); zeigeLogin(); }
+}
+function syncAnzeige(){
+  const n = S ? Q.filter(s => s.fahrer_id === S.id).length : 0;
+  const t = !n ? "Alles gesendet" : (navigator.onLine ? "Sende " + n + " Scan" + (n>1?"s":"") + " …" : "Offline · " + n + " Scan" + (n>1?"s":"") + " warten");
+  ["k-sync","sc-sync"].forEach(id => { const e=$(id); e.textContent=t; e.className = "chip " + (n && !navigator.onLine ? "chip-off" : "chip-on"); e.style.background = (id==="sc-sync" && !(n && !navigator.onLine)) ? "#1f2937" : ""; });
+}
+window.addEventListener("offline", syncAnzeige);
+window.addEventListener("online", senden);
+setInterval(senden, 30000);
+
+// ---------- Anmelden ----------
+async function zeigeLogin(){
+  zeige("s-login");
+  try { fahrer = await fsaApi.fahrerListe(); save("fsa_fahrer_cache", fahrer); $("login-fehler").textContent=""; }
+  catch(e){ $("login-fehler").textContent = "Kein Netz. Es wird die zuletzt bekannte Fahrerliste gezeigt."; }
+  $("fahrerliste").innerHTML = fahrer.map(f =>
+    `<button class="wahl" onclick="fahrerWahl(${f.id})">${esc(f.name)}${f.muss_aendern?'<small>erstes Anmelden</small>':''}</button>`).join("")
+    || '<p class="muted">Noch keine Fahrer angelegt.</p>';
+}
+function fahrerWahl(id){
+  gewaehlt = fahrer.find(f=>f.id===id);
+  const neu = gewaehlt.muss_aendern === true;
+  $("pw-titel").textContent = "Hallo " + gewaehlt.name;
+  $("pw-text").textContent = neu ? "Du meldest dich zum ersten Mal an. Gib den Startcode ein, den du vom Büro bekommen hast." : "Gib deinen 4-stelligen Code ein.";
+  $("pw1-label").textContent = neu ? "Startcode vom Büro" : "Code";
+  $("pw1").value = ""; $("pw-fehler").textContent = "";
+  zeige("s-passwort"); setTimeout(()=>$("pw1").focus(), 50);
+}
+// Offline-Anmeldung: gesalzener, langsamer Hash (PBKDF2), nie das Passwort selbst
+async function pwHash(id, pw, salz){
+  try {
+    const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+    const b = await crypto.subtle.deriveBits({ name:"PBKDF2", hash:"SHA-256", salt:new TextEncoder().encode(salz + ":" + id), iterations:150000 }, k, 256);
+    return Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,"0")).join("");
+  } catch(e){ return null; }
+}
+async function offlineMerken(id, pw){
+  const salz = uid(); const h = await pwHash(id, pw, salz);
+  if (h) save("fsa_pw_"+id, { salz, h });
+}
+async function offlinePruefen(id, pw){
+  const m = load("fsa_pw_"+id, null); if (!m || !m.salz) return false;
+  return (await pwHash(id, pw, m.salz)) === m.h;
+}
+function anmeldenFertig(f, pw){
+  S = { id:f.id, name:f.name, pin:pw, tour:null, tourDatum:null }; save("fsa_session", S);
+  senden(); kundenLaden(); zeigeTourwahl();
+}
+async function passwortOk(){
+  const pw = $("pw1").value, f = gewaehlt;
+  if (!pw) { $("pw-fehler").textContent = "Bitte eingeben."; return; }
+  try {
+    const ok = await fsaApi.pinPruefen(f.id, pw);
+    if (!ok) { $("pw-fehler").textContent = f.muss_aendern ? "Startcode falsch." : "Code falsch."; vib([80,60,80]); return; }
+  } catch (e) {
+    if (e.status) { $("pw-fehler").textContent = e.message; return; }      // z. B. gesperrt
+    if (!(await offlinePruefen(f.id, pw))) { $("pw-fehler").textContent = "Kein Netz. Anmelden geht offline nur, wenn du dich auf diesem Handy schon einmal angemeldet hast."; return; }
+    return anmeldenFertig(f, pw);
+  }
+  if (f.muss_aendern) { gewaehlt.startcode = pw; $("np1").value = ""; $("np2").value = ""; $("np-fehler").textContent = ""; zeige("s-neupw"); return; }
+  await offlineMerken(f.id, pw);
+  anmeldenFertig(f, pw);
+}
+// Leicht zu erratende Codes: alle gleich (0000) oder fortlaufend (1234, 4321)
+function zuEinfach(c){
+  if (/^(\d)\1{3}$/.test(c)) return true;
+  const d = c.split("").map(Number), auf = d.every((x,i)=>i===0||x===d[i-1]+1), ab = d.every((x,i)=>i===0||x===d[i-1]-1);
+  return auf || ab;
+}
+async function neuesPasswortOk(){
+  const a = $("np1").value, b = $("np2").value, f = gewaehlt;
+  if (!/^\d{4}$/.test(a)) { $("np-fehler").textContent = "Bitte genau 4 Ziffern."; return; }
+  if (zuEinfach(a)) { $("np-fehler").textContent = "Dieser Code ist zu leicht zu erraten. Bitte einen anderen."; return; }
+  if (a !== b) { $("np-fehler").textContent = "Die beiden Passwörter sind nicht gleich."; return; }
+  try {
+    const ok = await fsaApi.passwortAendern(f.id, f.startcode, a);
+    if (!ok) { $("np-fehler").textContent = "Das hat nicht geklappt. Bitte neu anmelden."; return; }
+  } catch (e) { $("np-fehler").textContent = e.status ? e.message : "Kein Netz. Bitte später noch einmal versuchen."; return; }
+  f.muss_aendern = false; delete f.startcode;
+  await offlineMerken(f.id, a);
+  toast("Code gespeichert.");
+  anmeldenFertig(f, a);
+}
+async function abmelden(){
+  const n = Q.filter(s => s.fahrer_id === S.id).length;
+  if (n && !(await frage("Es warten noch " + n + " Scans auf Netz. Trotzdem abmelden?\nSie werden gesendet, sobald du dich wieder anmeldest.", "Abmelden", "Abbrechen"))) return;
+  S = null; localStorage.removeItem("fsa_session"); zeigeLogin();
+}
+
+// ---------- Tour wählen (1x am Tag) ----------
+function zeigeTourwahl(){
+  $("tour-hallo").textContent = "Angemeldet: " + S.name;
+  $("tourliste").innerHTML = C.TOUREN.map(t =>
+    `<button class="wahl" style="border-left:10px solid ${tourFarbe(t)}" onclick="tourWahl(${esc(JSON.stringify(t))})">${esc(t)}</button>`).join("");
+  zeige("s-tour");
+}
+function tourWahl(t){
+  S.tour = t; S.tourDatum = heute(); save("fsa_session", S);
+  merke({ art:"tourwahl", tour:t }); kundenLaden();
+  if (!L || L.datum !== heute() || tourKey(L.tour) !== tourKey(t)) {
+    if (!L || !offeneLs().length) { L = { tour:t, datum:heute(), ls:{}, reihe:[] }; save("fsa_ladung", L); }
+  }
+  zeigeHome();
+}
+function tourWechseln(){
+  frage("Was möchtest du tun?", "Andere Tour wählen", "Abmelden").then(v => v ? zeigeTourwahl() : abmelden());
+}
+
+// ---------- Ladung / Stopps ----------
+function offeneLs(){ return L ? Object.values(L.ls).filter(x=>x.status==="geladen") : []; }
+function gruppen(){
+  const g = {};
+  Object.values(L ? L.ls : {}).forEach(x => {
+    const k = gruppenKey(x);
+    if (!g[k]) g[k] = { key:k, kd:x.insel?null:x.kd, name: x.insel ? C.UEBERGABE.name : (x.name || "Kunde " + x.kd),
+      ort: x.insel ? "Übergabe Inseln" : x.ort, adresse: x.insel ? C.UEBERGABE.adresse : adresse(x), ls:[], insel:x.insel,
+      hinweis: x.insel ? "" : (x.hinweis || "") };
+    g[k].ls.push(x);
+  });
+  const reihe = (L && L.reihe) || [];
+  const liste = Object.values(g);
+  liste.forEach(x => { x.zeit = x.ls.map(l=>l.zeit).filter(Boolean).pop(); x.offen = x.ls.filter(l=>l.status==="geladen").length; x.fertig = x.offen===0; x.pos = reihe.indexOf(x.key); if (x.pos<0) x.pos = 9999; });
+  liste.sort((a,b) => (a.fertig - b.fertig) || (a.pos - b.pos));
+  return liste;
+}
+function adresse(x){
+  if (x.strasse) return [x.strasse, [x.plz, x.ort].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+  return [x.name, x.ort || x.plz].filter(Boolean).join(", ");
+}
+function zeigeHome(){
+  if (!S) return zeigeLogin();
+  if (S.tourDatum !== heute() || !S.tour) return zeigeTourwahl();
+  if (!L) { L = { tour:S.tour, datum:heute(), ls:{}, reihe:[] }; save("fsa_ladung", L); }
+  $("kopf").style.background = tourFarbe(S.tour);
+  $("k-tour").textContent = S.tour;
+  $("k-fahrer").textContent = S.name;
+  const g = gruppen(), fertig = g.filter(x=>x.fertig).length;
+  $("k-stand").textContent = g.length ? fertig + " von " + g.length + " Stopps erledigt" : "Noch nichts geladen";
+  $("k-balken").style.width = g.length ? Math.round(fertig/g.length*100) + "%" : "0";
+  $("leer").style.display = g.length ? "none" : "block";
+  const ru = routeUrl(); $("btn-route").href = ru || "#"; $("btn-route").style.opacity = ru ? "1" : ".45";
+  $("alt-banner").style.display = L.datum !== heute() ? "block" : "none";
+  $("alt-banner").textContent = "Ladung vom " + L.datum.split("-").reverse().join(".") + " ist noch nicht abgeschlossen. Bitte „Tour beenden“.";
+  const offen = g.filter(x=>!x.fertig);
+  let nr = 0;
+  $("stopps").innerHTML = g.map(x => {
+    const jetzt = aktKunde && aktKunde.key === x.key && !x.fertig;
+    if (!x.fertig) nr++;
+    const i = offen.indexOf(x);
+    const pfeile = x.fertig ? "" :
+      `<div class="pfeile"><button class="mini" aria-label="Nach oben" onclick="schiebe(${esc(JSON.stringify(x.key))},-1)" ${i===0?"disabled":""}>▲</button>
+       <button class="mini" aria-label="Nach unten" onclick="schiebe(${esc(JSON.stringify(x.key))},1)" ${i===offen.length-1?"disabled":""}>▼</button></div>
+       ${x.adresse ? "" : "<!--"}<a class="mini" aria-label="Navigation starten" href="${mapsZiel(x.adresse)}" target="_blank" rel="noopener">
+         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1d4ed8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8z"></path></svg></a>${x.adresse ? "" : "-->"}`;
+    const info = x.fertig
+      ? x.ls.filter(l=>l.status==="zugestellt").length + " LS zugestellt" + (x.ls.some(l=>l.status==="nicht")?" · Problem gemeldet":"") + (x.zeit?" · "+x.zeit:"")
+      : x.offen + " LS im Auto" + (x.ort ? " · " + x.ort : "");
+    return `<div class="stopp ${jetzt?"jetzt":""}">
+      <span class="punkt" style="background:${x.fertig?"#15803d":(jetzt?"#1d4ed8":"#6b7280")}">${x.fertig?"✓":nr}</span>
+      <div class="txt"><span class="name">${esc(x.name)}</span><span class="info">${esc(info)}</span>${x.hinweis && !x.fertig ? `<span class="info" style="color:#92400e;font-weight:600">Hinweis: ${esc(x.hinweis)}</span>` : ""}</div>${pfeile}</div>`;
+  }).join("");
+  syncAnzeige();
+  zeige("s-home");
+}
+function schiebe(key, d){
+  const offen = gruppen().filter(x=>!x.fertig).map(x=>x.key);
+  const i = offen.indexOf(key), j = i + d;
+  if (j < 0 || j >= offen.length) return;
+  [offen[i], offen[j]] = [offen[j], offen[i]];
+  L.reihe = offen; save("fsa_ladung", L); zeigeHome();
+}
+function mapsZiel(a){ return "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + encodeURIComponent(a); }
+function routeUrl(){
+  const offen = gruppen().filter(x=>!x.fertig && x.adresse).slice(0, 10);   // Stopps ohne Adresse bleiben draußen
+  if (!offen.length) return "";
+  const wege = offen.slice(0,-1).map(x=>x.adresse);
+  return mapsZiel(offen[offen.length-1].adresse) + (wege.length ? "&waypoints=" + encodeURIComponent(wege.join("|")) : "");
+}
+function routeHinweis(){
+  if (!routeUrl()) return false;
+  const offen = gruppen().filter(x=>!x.fertig), mitAdr = offen.filter(x=>x.adresse);
+  if (mitAdr.length > 10) toast("Google Maps nimmt höchstens 10 Stopps. Es werden die nächsten 10 gezeigt.", 3500);
+  else if (mitAdr.length < offen.length) toast((offen.length - mitAdr.length) + " Stopp(s) ohne Adresse sind nicht in der Route.", 3500);
+  return true;
+}
+
+// ---------- Scanner ----------
+function scannerSeite(modus){
+  scanModus = modus;
+  $("manuell").style.display = "none";
+  $("sc-kopf").textContent = (S.tour||"") + " · " + S.name;
+  $("sc-kunde").style.display = aktKunde && modus==="ls" ? "block" : "none";
+  if (aktKunde) { const kh = aktKunde.typ==="UE" ? null : kunde(aktKunde.kd);
+    $("sc-kunde").textContent = "✓ " + (aktKunde.typ==="UE" ? "Übergabe: " : "Kunde: ") + aktKunde.name + (aktKunde.typ==="UE" ? "" : " (" + aktKunde.kd + ")") + (kh && kh.hinweis ? "\nHinweis: " + kh.hinweis : "");
+    $("sc-kunde").style.whiteSpace = "pre-line"; }
+  if (modus === "beladen") {
+    $("sc-schritt").textContent = "Vor der Abfahrt";
+    $("sc-titel").textContent = "Lieferscheine einladen";
+    $("sc-info").textContent = offeneLs().length + " LS im Auto. Einfach nacheinander scannen.";
+    $("btn-sc-zweit").textContent = "Fertig mit Einladen";
+    $("btn-sc-zweit").onclick = zeigeHome;
+  } else if (modus === "kunde") {
+    $("sc-schritt").textContent = "Schritt 1 von 2";
+    $("sc-titel").textContent = "Kunden-QR scannen";
+    $("sc-info").textContent = "Der Aufkleber hängt am Eingang oder Tresen.";
+    $("btn-sc-zweit").textContent = "Kein Aufkleber? Nummer eintippen";
+    $("btn-sc-zweit").onclick = () => { $("manuell").style.display="flex"; $("manuell-nr").focus(); };
+  } else {
+    $("sc-schritt").textContent = "Schritt 2 von 2";
+    $("sc-titel").textContent = "Lieferschein scannen";
+    $("sc-info").textContent = "QR-Code oben rechts auf dem LS ins Bild halten.";
+    $("btn-sc-zweit").textContent = "Problem melden";
+    $("btn-sc-zweit").onclick = () => zeigeFalsch(null);
+  }
+  zeige("s-scan");
+  startScanner();
+}
+async function startScanner(){
+  if (scanner) return;
+  if (!window.Html5Qrcode) { $("sc-info").textContent = "Scanner konnte nicht geladen werden."; return; }
+  scanner = new Html5Qrcode("reader", { verbose:false });
+  try {
+    await scanner.start({ facingMode:"environment" }, { fps:12, qrbox:(w,h)=>{ const s=Math.floor(Math.min(w,h)*0.75); return {width:s,height:s}; } }, code => gescannt(code), () => {});
+    try { $("btn-licht").style.display = scanner.getRunningTrackCameraCapabilities().torchFeature().isSupported() ? "" : "none"; } catch(e){ $("btn-licht").style.display="none"; }
+  } catch (e) {
+    $("reader").innerHTML = '<p style="padding:20px;color:#fde68a">Das Live-Kamerabild ist hier nicht verfügbar. Tippe unten auf „Foto vom QR-Code machen“: Handy-Kamera öffnet sich, Foto machen, fertig.</p>';
+    $("reader").style.minHeight = "0";
+    $("foto-btn").style.display = "flex";
+    try { scanner.clear(); } catch(_){}
+    scanner = null;
+  }
+}
+// Foto auswerten: Handy-Fotos sind sehr groß. Darum in mehreren Größen verkleinern und
+// mit zwei verschiedenen QR-Lesern probieren (jsQR, dann html5-qrcode).
+async function bildLaden(f){
+  try { return await createImageBitmap(f, { imageOrientation: "from-image" }); } catch (e) {}
+  return await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(f); });
+}
+function qrAusBild(bild){
+  const w0 = bild.width, h0 = bild.height;
+  const groessen = [1000, 1400, 700, 2000, 500];
+  for (const g of groessen) {
+    const f = Math.min(1, g / Math.max(w0, h0));
+    const w = Math.round(w0 * f), h = Math.round(h0 * f);
+    const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+    const cx = cv.getContext("2d", { willReadFrequently: true }); cx.drawImage(bild, 0, 0, w, h);
+    const d = cx.getImageData(0, 0, w, h);
+    const r = window.jsQR && jsQR(d.data, w, h, { inversionAttempts: "attemptBoth" });
+    if (r && r.data) return { text: r.data, canvas: null };
+    if (g === 1000) var mittel = cv;
+  }
+  return { text: null, canvas: mittel };
+}
+async function fotoGewaehlt(inp){
+  const f = inp.files && inp.files[0]; inp.value = "";
+  if (!f) return;
+  toast("Foto wird gelesen …", 1500);
+  let code = null;
+  try {
+    const bild = await bildLaden(f);
+    const r = qrAusBild(bild); code = r.text;
+    if (!code && r.canvas) {
+      const blob = await new Promise(res => r.canvas.toBlob(res, "image/jpeg", 0.92));
+      let box = document.getElementById("foto-tmp");
+      if (!box) { box = document.createElement("div"); box.id = "foto-tmp"; box.style.display = "none"; document.body.appendChild(box); }
+      try { code = await new Html5Qrcode("foto-tmp", { verbose:false }).scanFile(new File([blob], "f.jpg", { type:"image/jpeg" }), false); } catch (e) {}
+    }
+  } catch (e) {}
+  if (code) { letzterCode = ""; gescannt(code); }
+  else { vib([80,60,80]); toast("Kein QR-Code erkannt. Den Code groß und gerade ins Bild nehmen, ohne Spiegelung.", 3500); }
+}
+async function stopScanner(){
+  const s = scanner; scanner = null; lichtAn = false;
+  if (s) { try { await s.stop(); } catch(e){} try { s.clear(); } catch(e){} }
+}
+async function licht(){
+  if (!scanner) return;
+  try { lichtAn = !lichtAn; await scanner.getRunningTrackCameraCapabilities().torchFeature().apply(lichtAn); } catch(e){}
+}
+function scanZurueck(){ aktKunde = scanModus==="ls" ? aktKunde : null; zeigeHome(); }
+
+function gescannt(text){
+  if ($("dlg-bg").style.display === "flex") return;   // erst die Rückfrage beantworten
+  const jetzt = Date.now();
+  if (text === letzterCode && jetzt - letzteZeit < 2500) return;   // gleicher Code doppelt erkannt
+  letzterCode = text; letzteZeit = jetzt;
+  const c = lesen(text);
+  if (!c) { vib([80,60,80]); toast("Unbekannter Code"); return; }
+  if (scanModus === "beladen") { einladen(c); return; }
+  if (scanModus === "kunde") return kundeErkannt(c);
+  if (scanModus === "ls") return lsErkannt(c);
+}
+window.fsaTestScan = gescannt;   // zum Ausprobieren ohne Kamera
+
+// Vor der Abfahrt
+async function einladen(c){
+  if (c.typ !== "LS") { vib([80,60,80]); toast("Das ist kein Lieferschein."); return; }
+  if (L.ls[c.beleg]) { vib(60); toast("LS " + c.beleg + " ist schon geladen."); return; }
+  const kt = tourenAus(c.tour);
+  // Insel-LS gehen über die Übergabe in Niebüll: auf den NF-Touren keine Tour-Warnung
+  const inselUeberNF = c.insel && /^NF/.test(tourKey(S.tour));
+  if (kt.length && S.tour && !inselUeberNF && kt.indexOf(tourKey(S.tour)) < 0) {
+    vib([200,100,200]);
+    if (!(await frage("Achtung: LS " + c.beleg + " (" + (c.name||c.kd) + ") gehört zu " + (/^\s*tour/i.test(c.tour) ? c.tour.trim() : "Tour " + c.tour) + ".\nDu fährst " + S.tour + ".\n\nTrotzdem einladen?", "Trotzdem einladen", "Nicht einladen"))) return;
+    if (L.ls[c.beleg]) return;
+  }
+  L.ls[c.beleg] = Object.assign({}, c, { status:"geladen", geladen:new Date().toISOString() });
+  const k = gruppenKey(c); if (L.reihe.indexOf(k) < 0) L.reihe.push(k);
+  save("fsa_ladung", L);
+  merke({ art:"beladen", belegnummer:c.beleg, kundennummer:c.kd, kundenname:c.name, plz:c.plz });
+  vib(60);
+  if (c.unbekannt && !Object.keys(KUNDEN).length) toast("Geladen. Die Kundenliste fehlt noch auf diesem Handy – bitte mit Netz neu anmelden.", 3500);
+  else if (c.unbekannt) toast("Geladen. Kd-Nr. " + c.kd + " fehlt in der Kundenliste – bitte im Büro melden.", 3000);
+  else toast("✓ " + c.name + " geladen", 1500);
+  $("sc-info").textContent = offeneLs().length + " LS im Auto. Einfach nacheinander scannen.";
+}
+
+// Beim Kunden, Schritt 1
+function kundeErkannt(c){
+  if (c.typ === "LS") { vib([80,60,80]); toast("Erst den Kunden-QR am Eingang scannen, dann den Lieferschein."); return; }
+  const g = gruppen().find(x => x.key === (c.typ==="UE" ? "UE" : c.kd));
+  aktKunde = { key: c.typ==="UE" ? "UE" : c.kd, kd:c.kd, typ:c.typ, manuell:false,
+               name: c.name || (g && g.name) || ("Kunde " + c.kd) };
+  merke({ art: c.typ==="UE" ? "uebergabe" : "kunde", kundennummer:c.kd, kundenname:aktKunde.name });
+  vib(60);
+  scannerNeu("ls");
+}
+function manuellOk(){
+  const nr = $("manuell-nr").value.trim();
+  if (!/^[0-9A-Za-z-]{2,20}$/.test(nr)) { toast("Bitte eine gültige Kundennummer eintippen."); return; }
+  const g = gruppen().find(x => x.kd === nr);
+  aktKunde = { key:nr, kd:nr, typ:"KD", manuell:true, name:(g && g.name) || ("Kunde " + nr) };
+  merke({ art:"kunde", kundennummer:nr, kundenname:aktKunde.name, manuell:true });
+  $("manuell-nr").value = "";
+  scannerNeu("ls");
+}
+async function scannerNeu(modus){ await stopScanner(); scannerSeite(modus); }
+
+// Beim Kunden, Schritt 2
+function lsErkannt(c){
+  if (c.typ !== "LS") {
+    if (c.typ === "KD" || c.typ === "UE") { kundeErkannt(c); toast("Neuer Kunde erkannt."); }
+    return;
+  }
+  letzterLs = c;
+  const passt = aktKunde.typ === "UE" ? c.insel : (!c.insel && c.kd === aktKunde.kd);
+  if (passt) {
+    const eintrag = L.ls[c.beleg];
+    if (eintrag && eintrag.status === "zugestellt") { vib(60); toast("Diesen LS hast du schon zugestellt."); return; }
+    if (eintrag) eintrag.status = "zugestellt"; else L.ls[c.beleg] = Object.assign({}, c, { status:"zugestellt", nichtGeladen:true });
+    L.ls[c.beleg].zeit = uhr(new Date().toISOString());
+    save("fsa_ladung", L);
+    merke({ art:"ls", ergebnis:"ok", belegnummer:c.beleg, kundennummer:c.kd, kundenname:c.name || aktKunde.name, plz:c.plz, manuell:aktKunde.manuell });
+    vib(150);
+    zeigeOk(c);
+  } else {
+    vib([300,120,300]);
+    zeigeFalsch(c);
+  }
+}
+function restFuerKunde(){
+  return offeneLs().filter(x => aktKunde.typ==="UE" ? x.insel : (x.kd === aktKunde.kd && !x.insel));
+}
+function zeigeOk(c){
+  $("ok-text").textContent = aktKunde.typ==="UE" ? "Insel-Lieferschein für die Übergabe" : "Lieferschein gehört zu diesem Kunden";
+  $("ok-kunde").textContent = aktKunde.name;
+  $("ok-ls").textContent = (aktKunde.typ==="UE" ? (c.name || "Kd-Nr. " + c.kd) + " · " : "Kd-Nr. " + c.kd + " · ") + "LS " + c.beleg + (L.ls[c.beleg].nichtGeladen ? " · war nicht eingeladen" : "");
+  const r = restFuerKunde().length;
+  $("ok-rest").style.display = "block";
+  $("ok-rest").style.background = r ? "#fef3c7" : "#dcfce7";
+  $("ok-rest").style.color = r ? "#78350f" : "#14532d";
+  $("ok-rest").textContent = r ? "Noch " + r + " weitere" + (r===1?"r":"") + " LS für " + (aktKunde.typ==="UE"?"die Übergabe":"diesen Kunden") + " im Auto" : "Alle LS für " + (aktKunde.typ==="UE"?"die Übergabe":"diesen Kunden") + " sind zugestellt.";
+  zeige("s-ok");
+}
+function startLs(){ scannerSeite("ls"); }
+async function kundeFertig(){
+  const r = restFuerKunde();
+  if (r.length && !(await frage("Es sind noch " + r.length + " LS für " + aktKunde.name + " im Auto.\nTrotzdem weiterfahren? Am Tourende fragt die App nach dem Grund.", "Weiterfahren", "Zurück"))) return;
+  aktKunde = null; zeigeHome();
+}
+
+// Passt nicht / Problem melden
+let falschLs = null;
+function zeigeFalsch(c){
+  falschLs = c;
+  $("f-sonst").style.display = "none"; $("f-sonst-text").value = "";
+  if (c) {
+    $("f-titel").textContent = "Passt nicht";
+    $("f-text").textContent = aktKunde.typ==="UE" ? "Dieser LS ist kein Insel-Lieferschein." : (c.insel ? "Das ist ein Insel-LS. Er gehört zur Übergabe in Niebüll." : "Dieser LS gehört zu einem anderen Kunden.");
+    $("f-karten").innerHTML =
+      `<div><div style="font-size:13px;color:#15803d;font-weight:600">1 · ${aktKunde.typ==="UE"?"Übergabe":"Kunde"}</div><div style="font-weight:600">${esc(aktKunde.name)}</div><div class="muted" style="font-size:13px">${aktKunde.typ==="UE"?"":"Kd-Nr. "+esc(aktKunde.kd)}</div></div>
+       <div class="falsch"><div style="font-size:13px;color:#b91c1c;font-weight:600">2 · Lieferschein</div><div style="font-weight:600">LS ${esc(c.beleg)}</div><div class="muted" style="font-size:13px">${esc(c.name ? c.name + " · " : "")}Kd-Nr. ${esc(c.kd)}</div></div>`;
+  } else {
+    $("f-titel").textContent = "Problem melden";
+    $("f-text").textContent = "Gilt für alle LS, die für " + aktKunde.name + " noch im Auto liegen (" + restFuerKunde().length + ").";
+    $("f-karten").innerHTML = `<div><div style="font-size:13px;color:#15803d;font-weight:600">Kunde</div><div style="font-weight:600">${esc(aktKunde.name)}</div></div>`;
+  }
+  $("f-gruende").innerHTML = C.GRUENDE.map(g => `<button class="wahl" onclick="grundWahl(${esc(JSON.stringify(g))})">${g==="Sonstiges"?"Sonstiges (mit Text)":esc(g)}</button>`).join("");
+  zeige("s-falsch");
+}
+function grundWahl(g){
+  if (g === "Sonstiges") { $("f-sonst").style.display = "flex"; $("f-sonst-text").focus(); return; }
+  grundSpeichern(g);
+}
+function grundSpeichern(g){
+  const text = g === "Sonstiges" ? $("f-sonst-text").value.trim() : "";
+  if (g === "Sonstiges" && !text) { toast("Bitte kurz eintippen, was passiert ist."); return; }
+  if (falschLs) {
+    const c = falschLs;
+    merke({ art:"ls", ergebnis:"falsch", belegnummer:c.beleg, kundennummer:aktKunde.kd, kundenname:aktKunde.name, plz:c.plz, manuell:aktKunde.manuell, grund:g, grund_text:text || ("LS gehört zu Kd-Nr. " + c.kd + (c.name?" "+c.name:"")) });
+    toast("Gespeichert. Leg den LS zurück ins Auto.", 2500);
+    scannerSeite("ls");
+  } else {
+    const rest = restFuerKunde();
+    rest.forEach(x => { x.status = "nicht"; merke({ art:"nicht_zugestellt", ergebnis:"offen", belegnummer:x.beleg, kundennummer:x.kd, kundenname:x.name, plz:x.plz, grund:g, grund_text:text }); });
+    if (!rest.length) merke({ art:"nicht_zugestellt", ergebnis:"offen", kundennummer:aktKunde.kd, kundenname:aktKunde.name, grund:g, grund_text:text });
+    save("fsa_ladung", L);
+    toast("Problem gespeichert.", 2000);
+    aktKunde = null; zeigeHome();
+  }
+}
+
+// ---------- Beladen / Kunde starten ----------
+function startBeladen(){ aktKunde = null; scannerSeite("beladen"); }
+function startKunde(){ aktKunde = null; scannerSeite("kunde"); }
+
+// ---------- Tour beenden ----------
+let endeGruende = {};
+function tourEnde(){
+  const offen = offeneLs();
+  endeGruende = {};
+  $("ende-fehler").textContent = "";
+  $("ende-text").textContent = offen.length ? "Diese " + offen.length + " LS sind noch im Auto. Bitte für jeden einen Grund antippen." : "Alle Lieferscheine sind zugestellt.";
+  $("ende-liste").innerHTML = offen.map(x => `<div class="ende-ls"><div><b>${esc(x.name || "Kunde " + x.kd)}</b><div class="muted">LS ${esc(x.beleg)} · Kd-Nr. ${esc(x.kd)}</div></div>
+     <div class="gruende" data-beleg="${esc(x.beleg)}">${C.GRUENDE.map(g=>`<button onclick="endeGrund(this,${esc(JSON.stringify(x.beleg))},${esc(JSON.stringify(g))})">${esc(g)}</button>`).join("")}</div></div>`).join("");
+  zeige("s-ende");
+}
+async function endeGrund(btn, beleg, g){
+  let text = "";
+  if (g === "Sonstiges") { text = (await frage("Was ist mit LS " + beleg + " passiert?", "Speichern", "Abbrechen", true)) || ""; if (!text) return; }
+  endeGruende[beleg] = { grund:g, text:text.trim() };
+  btn.parentNode.querySelectorAll("button").forEach(b => b.classList.toggle("an", b === btn));
+}
+function tourAbschliessen(){
+  const offen = offeneLs();
+  const fehlt = offen.filter(x => !endeGruende[x.beleg]);
+  if (fehlt.length) { $("ende-fehler").textContent = "Bitte noch für " + fehlt.length + " LS einen Grund antippen."; return; }
+  offen.forEach(x => merke({ art:"nicht_zugestellt", ergebnis:"offen", belegnummer:x.beleg, kundennummer:x.kd, kundenname:x.name, plz:x.plz, grund:endeGruende[x.beleg].grund, grund_text:endeGruende[x.beleg].text }));
+  L = { tour:S.tour, datum:heute(), ls:{}, reihe:[] }; save("fsa_ladung", L);
+  aktKunde = null;
+  toast("Tour abgeschlossen. Gute Rückfahrt!", 2500);
+  zeigeHome();
+}
+
+// ---------- Start ----------
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
+if (S) { senden(); kundenLaden(); zeigeHome(); } else zeigeLogin();
+</script>
+</body>
+</html>

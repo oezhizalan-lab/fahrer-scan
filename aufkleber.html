@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Kunden-Aufkleber drucken</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#111827;background:#f3f4f6}
+.steuer{max-width:900px;margin:0 auto;padding:24px 20px;display:flex;flex-direction:column;gap:12px}
+h1{margin:0;font-size:26px}
+textarea{width:100%;min-height:220px;border:1px solid #d1d5db;border-radius:12px;padding:12px;font:15px/1.5 ui-monospace,Consolas,monospace}
+.btn{min-height:44px;border-radius:10px;border:1px solid #d1d5db;background:#fff;padding:0 16px;font-weight:600;font-size:15px;cursor:pointer}
+.btn.an{background:#111827;color:#fff;border-color:#111827}
+.hinweis{color:#4b5563;font-size:14px;margin:0}
+.reihe{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+/* A4, 3 x 8 Etiketten à 70 x 37 mm */
+.bogen{width:210mm;height:297mm;margin:0 auto 20px;background:#fff;display:grid;grid-template-columns:repeat(3,70mm);grid-auto-rows:37mm;padding:0.5mm 0;box-shadow:0 2px 10px rgba(0,0,0,.1)}
+.etikett{display:flex;align-items:center;gap:3mm;padding:2.5mm 3mm;overflow:hidden;border:1px dashed #e5e7eb}
+.etikett svg{width:30mm;height:30mm;flex-shrink:0}
+.etikett .t{display:flex;flex-direction:column;gap:1mm;min-width:0}
+.etikett .firma{font-size:7pt;color:#374151;font-weight:700;letter-spacing:.02em}
+.etikett .name{font-size:9pt;font-weight:700;line-height:1.15;overflow-wrap:anywhere;max-height:3.5em;overflow:hidden}
+.etikett .nr{font-size:11pt;font-weight:800;white-space:nowrap}
+.etikett .bitte{font-size:6.5pt;color:#374151}
+.etikett.ue{background:#fff7ed}
+@media print{
+  @page{size:A4;margin:0}
+  body{background:#fff}
+  .steuer{display:none}
+  .bogen{margin:0;box-shadow:none;page-break-after:always}
+  .etikett{border:0}
+}
+</style>
+</head>
+<body>
+<div class="steuer">
+  <h1>Kunden-Aufkleber drucken</h1>
+  <p class="hinweis">Eine Zeile pro Kunde: <b>Kundennummer;Name</b> (aus Abisco oder Excel kopieren, Tabulator geht auch). Die Kundenliste für die Übersicht kann direkt eingefügt werden, weitere Spalten werden ignoriert. Gedruckt wird auf A4-Etikettenbögen mit 3 × 8 Etiketten à 70 × 37 mm. Vorher einen Probedruck auf normalem Papier machen und mit dem Handy scannen.</p>
+  <textarea id="liste">100303;Neumann & Ebsen
+100873;Autoeck Weiche GmbH
+101338;AutoXpert Technik GmbH
+100503;Autohaus Fräter GmbH
+100973;Auto Jessen
+100805;KFZ- Meisterwerkstatt Wohlfahrt
+100358;Auto Salon Flensburg e.K.
+100123;Diamant Autowelt in Flensburg GmbH
+100665;H3 meine Autowerkstatt</textarea>
+  <div class="reihe">
+    <label><input type="checkbox" id="ue" checked> Übergabe-Aufkleber für Nordfriesland Logistik dazu</label>
+    <label>Jeden Aufkleber <input id="anzahl" type="number" value="1" min="1" max="5" style="width:56px"> × drucken</label>
+  </div>
+  <div class="reihe">
+    <button class="btn" onclick="erzeugen()">Vorschau</button>
+    <button class="btn an" onclick="erzeugen();window.print()">Drucken</button>
+  </div>
+  <p id="info" class="hinweis"></p>
+</div>
+<div id="boegen"></div>
+
+<script src="config.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script>
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function qrSvg(text){
+  const q = qrcode(0, "M"); q.addData(text, "Byte"); q.make();
+  return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+}
+function erzeugen(){
+  const zeilen = document.getElementById("liste").value.split(/\r?\n/).map(z => z.trim()).filter(Boolean);
+  const fehler = [];
+  const items = [];
+  zeilen.forEach((z, i) => {
+    const t = z.split(/;|\t/);
+    const nr = (t[0]||"").trim(), name = (t[1]||"").trim();   // weitere Spalten (Straße, PLZ, Ort, Tour) werden ignoriert
+    if (!/^[0-9A-Za-z-]{2,20}$/.test(nr) || !/\d/.test(nr)) { if (i > 0 || /\d/.test(z)) fehler.push(i+1); return; }
+    items.push({ code: "CA|KD|" + nr + "|" + name, nr: "Kd-Nr. " + nr, name: name, ue:false });
+  });
+  if (document.getElementById("ue").checked) {
+    const U = (window.FSA_CONFIG||{}).UEBERGABE || { name:"Nordfriesland Logistik" };
+    items.unshift({ code: "CA|UE|NFL|" + U.name, nr: "Übergabe Inseln", name: U.name, ue:true });
+  }
+  const n = Math.max(1, Math.min(5, parseInt(document.getElementById("anzahl").value,10)||1));
+  const alle = []; items.forEach(x => { for (let i=0;i<n;i++) alle.push(x); });
+  let html = "";
+  for (let i = 0; i < alle.length; i += 24) {
+    html += '<div class="bogen">' + alle.slice(i, i+24).map(x =>
+      `<div class="etikett ${x.ue?"ue":""}">${qrSvg(x.code)}<div class="t"><span class="firma">CLAUSEN AUTOTEILE</span><span class="name">${esc(x.name)}</span><span class="nr">${esc(x.nr)}</span><span class="bitte">Bitte nicht entfernen – Lieferkontrolle</span></div></div>`).join("") + '</div>';
+  }
+  document.getElementById("boegen").innerHTML = html;
+  document.getElementById("info").textContent = alle.length + " Aufkleber auf " + Math.ceil(alle.length/24) + " Bogen." + (fehler.length ? " Übersprungen (keine gültige Kundennummer): Zeile " + fehler.join(", ") : "");
+}
+erzeugen();
+</script>
+</body>
+</html>
