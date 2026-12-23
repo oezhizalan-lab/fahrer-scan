@@ -4,10 +4,42 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<title>Clausen Fahrer-Scan – Übersicht Büro</title>
+<title>ScanDrive – Büro</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#f3f4f6;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#111827}
+body{margin:0;background:#f4f5f7;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#0f172a}
+.kopf{background:#0f172a;color:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px;padding:12px 24px}
+.logo{display:flex;align-items:center;gap:10px}
+.logo b{font-family:"Space Grotesk",Inter,sans-serif;font-size:22px;letter-spacing:-.3px}
+.logo span{font-size:13px;color:#94a3b8}
+.logo i{width:34px;height:34px;border-radius:9px;background:#2563eb;display:flex;align-items:center;justify-content:center}
+.kopf .tabs{border:0;gap:2px;order:3;width:100%}
+.kopf .suche{order:2}
+.kopf .tab{color:#cbd5e1;border:0;border-radius:8px;margin:0;padding:8px 12px;font-size:14px}
+.kopf .tab.an{background:#1e293b;color:#fff}
+.kopf .tab:hover{color:#fff}
+.suche{margin-left:auto;display:flex;align-items:center;gap:8px;background:#1e293b;border-radius:10px;padding:0 12px;width:320px;max-width:100%}
+.suche input{flex:1;border:0;background:transparent;color:#fff;height:40px;outline:none}
+.suche input::placeholder{color:#94a3b8}
+.ld-grid{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.ld-karten{flex:999 1 640px;min-width:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.ld-karte{background:#fff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.ld-karte .in{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.ld-tour{font-family:"Space Grotesk",Inter,sans-serif;font-size:21px;font-weight:700}
+.ld-bar{height:8px;background:#e2e8f0;border-radius:99px;overflow:hidden}
+.ld-bar div{height:100%;border-radius:99px}
+.ld-next{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#f8fafc;border-radius:10px;padding:9px 12px;font-size:14px}
+.ld-seite{flex:1 1 300px;min-width:0;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.meld{border-radius:10px;padding:10px 12px;font-size:14px}
+.meld small{display:block;font-size:13px;color:#475569}
+.meld b.k{display:block;font-size:13px}
+.linkbtn{border:0;background:none;color:#1d4ed8;font-weight:600;cursor:pointer;padding:0;font-size:14px}
+.kt-wrap{display:flex;flex-wrap:wrap;background:#fff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;min-height:640px}
+.kt-liste{flex:1 1 300px;max-width:100%;border-right:1px solid #e2e8f0;padding:14px;display:flex;flex-direction:column;gap:8px;max-height:760px;overflow:auto}
+.kt-eintrag{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid #e2e8f0;border-radius:12px;cursor:pointer}
+.kt-eintrag.an{border-color:#0f172a;box-shadow:0 0 0 1px #0f172a}
+.kt-map{flex:999 1 560px;min-width:0;min-height:640px;position:relative}
 button,input,select{font-family:inherit;font-size:15px}
 .wrap{max-width:1280px;margin:0 auto;padding:24px 20px 60px;display:flex;flex-direction:column;gap:18px}
 h1{font-size:26px;margin:0}
@@ -42,16 +74,33 @@ th{background:#f9fafb;color:#374151;font-size:13px;position:sticky;top:0}
 <div id="demo" class="demo" style="display:none">Demo-Modus: zeigt die Scans, die auf diesem Gerät im Demo-Modus gemacht wurden</div>
 
 <div id="login" class="login" style="display:none">
-  <h1>Übersicht Büro</h1>
+  <h1 style="font-family:'Space Grotesk',Inter,sans-serif">ScanDrive · Büro</h1>
   <label for="email">E-Mail</label><input id="email" type="email" autocomplete="username">
   <label for="pw">Passwort</label><input id="pw" type="password" autocomplete="current-password">
   <p id="login-fehler" class="fehler"></p>
   <button class="btn an" onclick="anmelden()">Anmelden</button>
 </div>
 
+<header id="kopf" class="kopf" style="display:none">
+  <div class="logo"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3M8 12h8"></path></svg></i><b>ScanDrive</b><span>Clausen Autoteile · Büro</span></div>
+  <div class="tabs" role="tablist">
+    <button class="tab an" data-t="leitstand" onclick="tab('leitstand')">Leitstand</button>
+    <button class="tab" data-t="karte" onclick="tab('karte')">Karte</button>
+    <button class="tab" data-t="touren" onclick="tab('touren')">Touren</button>
+    <button class="tab" data-t="lieferscheine" onclick="tab('lieferscheine')">Lieferscheine</button>
+    <button class="tab" data-t="fahrzeuge" onclick="tab('fahrzeuge')">Fahrzeuge &amp; km</button>
+    <button class="tab" data-t="probleme" onclick="tab('probleme')">Probleme</button>
+    <button class="tab" data-t="kunden" onclick="tab('kunden')">Kunden</button>
+    <button class="tab" data-t="auffaellig" onclick="tab('auffaellig')">Auffällige Zeiten</button>
+    <button class="tab" data-t="alle" onclick="tab('alle')">Alle Scans</button>
+    <button class="tab" data-t="kundenliste" onclick="tab('kundenliste')">Kundenliste</button>
+  </div>
+  <label class="suche"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+    <input id="kopf-suche" aria-label="Suche" placeholder="Kunde, LS-Nr. oder Fahrer suchen" onkeydown="if(event.key==='Enter')kopfSuche(this.value)"></label>
+</header>
 <div id="app" class="wrap" style="display:none">
   <div class="leiste">
-    <h1>Fahrer-Scan · Übersicht</h1>
+    <h1 id="seiten-titel">Leitstand</h1>
     <div class="gruppe">
       <button class="btn zeit an" data-tage="0" onclick="zeitraum(0,this)">Heute</button>
       <button class="btn zeit" data-tage="1" onclick="zeitraum(1,this)">Gestern</button>
@@ -62,16 +111,6 @@ th{background:#f9fafb;color:#374151;font-size:13px;position:sticky;top:0}
     </div>
   </div>
   <div id="kacheln" class="kacheln"></div>
-  <div class="tabs" role="tablist">
-    <button class="tab an" data-t="touren" onclick="tab('touren')">Touren</button>
-    <button class="tab" data-t="lieferscheine" onclick="tab('lieferscheine')">Lieferscheine</button>
-    <button class="tab" data-t="fahrzeuge" onclick="tab('fahrzeuge')">Fahrzeuge &amp; km</button>
-    <button class="tab" data-t="probleme" onclick="tab('probleme')">Probleme</button>
-    <button class="tab" data-t="kunden" onclick="tab('kunden')">Kunden – zuletzt beliefert</button>
-    <button class="tab" data-t="auffaellig" onclick="tab('auffaellig')">Auffällige Zeiten</button>
-    <button class="tab" data-t="alle" onclick="tab('alle')">Alle Scans</button>
-    <button class="tab" data-t="kundenliste" onclick="tab('kundenliste')">Kundenliste</button>
-  </div>
   <div id="inhalt"></div>
   <p class="hinweis">Gespeichert werden nur Fahrer, Uhrzeit, Kunde und Lieferschein. Kein GPS. Scans werden nach 12 Monaten automatisch gelöscht.</p>
 </div>
@@ -92,7 +131,7 @@ const farbe = t => C.TOUR_FARBEN[(tourKey(t).match(/^[A-Z]+/)||[""])[0]] || "#11
 const dauer = (a,b) => { if(!a||!b) return "–"; const m = Math.round((new Date(b)-new Date(a))/60000); return Math.floor(m/60)+":"+String(m%60).padStart(2,"0")+" Std."; };
 const ARTEN = { tourwahl:"Tour gewählt", beladen:"Eingeladen", kunde:"Kunde gescannt", uebergabe:"Übergabe gescannt", ls:"LS gescannt", nicht_zugestellt:"Nicht zugestellt", ausgeladen:"Wieder ausgeladen", checkin:"Eingecheckt (km)" };
 
-let A = null, scans = [], letzte = [], fahrerNamen = {}, aktTab = "touren", von, bis, checkins = [], fahrzeugListe = [];
+let A = null, scans = [], letzte = [], fahrerNamen = {}, aktTab = "leitstand", von, bis, checkins = [], fahrzeugListe = [];
 
 if (fsaApi.demo) $("demo").style.display = "block";
 
@@ -100,7 +139,10 @@ async function anmelden(){
   try { A = await fsaApi.bueroLogin($("email").value.trim(), $("pw").value); sessionStorage.setItem("fsa_buero", JSON.stringify(A)); start(); }
   catch(e){ $("login-fehler").textContent = "Anmeldung fehlgeschlagen."; }
 }
-function start(){ $("login").style.display="none"; $("app").style.display="flex"; zeitraum(0); }
+function start(){ $("login").style.display="none"; $("kopf").style.display="flex"; $("app").style.display="flex"; zeitraum(0);
+  // Leitstand und Karte aktualisieren sich jede Minute von selbst
+  setInterval(() => { if ((aktTab === "leitstand" || aktTab === "karte") && !$("karte-bg") && Date.now() < new Date(bis).getTime() + 3600000 && !document.hidden) laden(true); }, 60000); }
+function kopfSuche(v){ window._lss = v; tab("lieferscheine"); }
 
 function tagesGrenzen(tageZurueck, nurEinTag){
   const a = new Date(); a.setHours(0,0,0,0); a.setDate(a.getDate()-tageZurueck);
@@ -116,8 +158,8 @@ function tagWahl(v){
   const a = new Date(v+"T00:00:00"); const b = new Date(a); b.setDate(b.getDate()+1);
   von = a.toISOString(); bis = b.toISOString(); laden();
 }
-async function laden(){
-  $("inhalt").innerHTML = '<div class="box leer">Lade …</div>';
+async function laden(leise){
+  if (!leise) $("inhalt").innerHTML = '<div class="box leer">Lade …</div>';
   try {
     const [s, l, f, ci, fz] = await Promise.all([fsaApi.bueroScans(A.token, von, bis), fsaApi.bueroLetzteLieferung(A.token), fsaApi.bueroFahrer(A.token),
       fsaApi.bueroCheckins(A.token).catch(() => []), fsaApi.bueroFahrzeuge(A.token).catch(() => [])]);
@@ -130,6 +172,7 @@ async function laden(){
     if (e.status === 401) { sessionStorage.removeItem("fsa_buero"); location.reload(); return; }
     $("inhalt").innerHTML = '<div class="box leer">Daten konnten nicht geladen werden: ' + esc(e.message) + '</div>'; return;
   }
+  if (leise && aktTab === "karte" && ktMap) ktSicht = { c: ktMap.getCenter(), z: ktMap.getZoom() };
   kacheln(); tab(aktTab);
 }
 const fn = id => fahrerNamen[id] || ("Fahrer " + id);
@@ -369,6 +412,134 @@ async function karteNeu(){
   karteOeffnen(i >= 0 ? i : karteIdx);
 }
 
+// ---------- Leitstand: was gerade auf der Straße ist ----------
+function relZeit(iso){
+  if (!iso) return "–";
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (lokalTag(iso) !== lokalTag(new Date().toISOString())) return tagFmt(iso) + " " + zeitFmt(iso);
+  return m < 1 ? "gerade eben" : m < 60 ? "vor " + m + " Min." : zeitFmt(iso) + " Uhr";
+}
+function fahrtInfo(x){
+  const { liste } = fahrtStopps(x);
+  const erledigt = liste.filter(t => t.status !== "grau").length, probl = liste.filter(t => t.status === "rot").length, offen = liste.filter(t => t.status === "grau");
+  const letzter = (x.scans || []).reduce((m, s) => s.zeit > m ? s.zeit : m, "");
+  const besucht = (x.scans || []).some(s => s.art === "kunde" || s.art === "uebergabe");
+  let chip = ["unterwegs", "#dcfce7", "#166534"];
+  if (liste.length && !offen.length) chip = ["fertig", "#e2e8f0", "#334155"];
+  else if (probl) chip = [probl + (probl > 1 ? " Probleme" : " Problem"), "#fee2e2", "#991b1b"];
+  else if (!besucht) chip = ["wird geladen", "#fef3c7", "#78350f"];
+  return { liste, erledigt, probl, offen, stopps: liste.length, letzter, laufend: offen.length > 0, chip };
+}
+function leitstandTab(){
+  const f = fahrten().map(x => Object.assign(x, { info: fahrtInfo(x) }))
+    .sort((a, b) => (b.info.laufend - a.info.laufend) || (a.info.letzter < b.info.letzter ? 1 : -1));
+  const zeig = f.slice(0, 12); window._fahrten = zeig;
+  const heuteDrin = new Date(bis) > new Date() && new Date(von) <= new Date();
+  const sumE = f.reduce((n, x) => n + x.info.erledigt, 0), sumS = f.reduce((n, x) => n + x.info.stopps, 0);
+  const unterwegs = f.filter(x => x.info.laufend).length;
+  const probl = scans.filter(s => s.ergebnis === "falsch" || s.art === "nicht_zugestellt");
+  const gestern = new Date(); gestern.setDate(gestern.getDate() - 1);
+  const kmG = tachoTage().filter(x => x.tag === lokalTag(gestern.toISOString())).reduce((n, x) => n + (x.gefahren > 0 ? x.gefahren : 0), 0);
+  const kach = [[sumE + " / " + sumS, "Stopps erledigt", ""], [unterwegs, unterwegs === 1 ? "Auto unterwegs" : "Autos unterwegs", ""],
+    [probl.length, "Probleme", probl.length ? "rot" : ""], heuteDrin ? [kmG.toLocaleString("de-DE") + " km", "gestern gefahren (km-Stand)", ""] : [tachoImZeitraum().summe.toLocaleString("de-DE") + " km", "gefahren im Zeitraum", ""]];
+  const kacheln = '<div class="kacheln" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">' + kach.map(([z, w, r]) =>
+    '<div class="kachel" style="' + (r ? 'background:#fef2f2;border-color:#fecaca' : '') + '"><div class="zahl"' + (r ? ' style="color:#b91c1c"' : '') + '>' + esc(z) + '</div><div class="was">' + esc(w) + '</div></div>').join("") + '</div>';
+  const karten = zeig.map((x, i) => {
+    const fi = x.info, prozent = fi.stopps ? Math.round(fi.erledigt / fi.stopps * 100) : 0, fb = farbe(x.tour);
+    const offenNamen = fi.offen.map(t => t.name);
+    const next = fi.laufend ? '<span><span style="color:#475569">Noch offen:</span> <b>' + esc(offenNamen.slice(0, 2).join(", ")) + '</b>' + (offenNamen.length > 2 ? ' +' + (offenNamen.length - 2) : '') + '</span>'
+      : '<span style="color:#475569">' + (fi.stopps ? 'Alle Stopps erledigt' : 'Noch nichts eingeladen') + '</span>';
+    return '<article class="ld-karte"><div style="height:6px;background:' + fb + '"></div><div class="in">' +
+      '<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div><div class="ld-tour">' + esc(x.tour || "–") +
+      ' <span style="font-family:Inter,sans-serif;font-size:14px;font-weight:600;color:#475569">' + (x.abfahrt ? "· " + esc(parseInt(x.abfahrt, 10)) + " Uhr" : "") + (heuteDrin ? "" : " · " + esc(tagFmt(x.tag))) + '</span></div>' +
+      '<div style="font-size:14px;color:#475569;margin-top:2px">' + esc(fn(x.fahrer)) + (x.fahrzeug ? " · " + esc(x.fahrzeug) : "") + '</div></div>' +
+      '<span class="pill" style="background:' + fi.chip[1] + ';color:' + fi.chip[2] + ';white-space:nowrap">' + esc(fi.chip[0]) + '</span></div>' +
+      '<div><div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:6px"><b>' + fi.erledigt + ' von ' + fi.stopps + ' Stopps</b><span style="color:#475569">letzter Scan ' + esc(relZeit(fi.letzter)) + '</span></div>' +
+      '<div class="ld-bar"><div style="width:' + prozent + '%;background:' + fb + '"></div></div></div>' +
+      '<div class="ld-next">' + next + '<button class="linkbtn" onclick="karteOeffnen(' + i + ')">Karte ›</button></div></div></article>';
+  }).join("") || '<div class="box leer" style="grid-column:1/-1">Noch keine Fahrten im gewählten Zeitraum.</div>';
+  // Braucht Aufmerksamkeit
+  const m = [];
+  probl.slice().sort((a, b) => a.zeit < b.zeit ? 1 : -1).slice(0, 6).forEach(s => m.push('<div class="meld" style="background:#fef2f2"><b class="k" style="color:#b91c1c">' +
+    esc(s.ergebnis === "falsch" ? "LS passt nicht" : "Nicht zugestellt") + ' · ' + esc(zeitFmt(s.zeit)) + '</b><b>' + esc(s.kundenname || ("Kd " + (s.kundennummer || "?"))) + '</b>' +
+    (s.grund ? ' – ' + esc(s.grund) : '') + '<small>' + esc(fn(s.fahrer_id)) + ' · ' + esc(s.tour || "") + (s.belegnummer ? ' · LS ' + esc(s.belegnummer) : '') + '</small></div>'));
+  if (heuteDrin) {
+    f.filter(x => x.info.laufend && x.info.letzter && Date.now() - new Date(x.info.letzter) > 45 * 60000).forEach(x => m.push('<div class="meld" style="background:#fff7ed"><b class="k" style="color:#9a3412">Lange kein Scan</b><b>' +
+      esc(fn(x.fahrer)) + '</b> · ' + esc(x.tour || "") + '<small>letzter Scan ' + esc(relZeit(x.info.letzter)) + ', ' + x.info.offen.length + ' Stopps offen</small></div>'));
+    const heute = lokalTag(new Date().toISOString());
+    const eingecheckt = new Set(checkins.filter(c => lokalTag(c.zeit) === heute).map(c => c.fahrzeug));
+    const unterwegsAutos = new Set(f.map(x => x.fahrzeug).filter(Boolean));
+    fahrzeugListe.filter(v => v.aktiv && !eingecheckt.has(v.name) && unterwegsAutos.size && !unterwegsAutos.has(v.name)).forEach(v => m.push('<div class="meld" style="background:#f8fafc"><b class="k" style="color:#475569">Heute nicht eingecheckt</b>' + esc(v.name) + '<small>kein km-Stand heute</small></div>'));
+  }
+  const seite = '<aside class="ld-seite"><h2 style="margin:0;font-size:17px">Braucht Aufmerksamkeit</h2>' + (m.join("") || '<p class="hinweis">Alles im grünen Bereich.</p>') +
+    (probl.length > 6 ? '<button class="linkbtn" style="text-align:left" onclick="tab(\'probleme\')">Alle ' + probl.length + ' Probleme ansehen ›</button>' : '') + '</aside>';
+  return kacheln + '<div class="ld-grid" style="margin-top:6px"><section class="ld-karten" aria-label="Fahrten">' + karten + '</section>' + seite + '</div>' +
+    (f.length > 12 ? '<p class="hinweis">Gezeigt werden die 12 aktuellsten von ' + f.length + ' Fahrten. Alle stehen unter „Touren“.</p>' : '') +
+    (heuteDrin ? '<p class="hinweis">Aktualisiert sich jede Minute von selbst. Stand ' + esc(zeitFmt(new Date().toISOString())) + ' Uhr.</p>' : '');
+}
+
+// ---------- Karte: alle Fahrten auf einer Karte ----------
+let ktMap = null, ktSicht = null;
+window._ktAus = window._ktAus || {};
+function karteTab(){
+  const f = fahrten().map(x => Object.assign(x, { info: fahrtInfo(x) }))
+    .sort((a, b) => (b.info.laufend - a.info.laufend) || (a.info.letzter < b.info.letzter ? 1 : -1));
+  window._fahrten = f; window._ktFahrten = f;
+  const liste = f.map((x, i) => {
+    const fi = x.info, p = fi.stopps ? Math.round(fi.erledigt / fi.stopps * 100) : 0, fb = farbe(x.tour), aus = window._ktAus[x.basis + "|" + x.tag];
+    return '<div class="kt-eintrag" id="kte' + i + '"><input type="checkbox" aria-label="Auf der Karte zeigen" ' + (aus ? '' : 'checked') + ' onclick="event.stopPropagation();ktUmschalten(' + i + ',this.checked)" style="width:18px;height:18px;margin-top:2px;accent-color:#0f172a">' +
+      '<span style="width:12px;height:12px;border-radius:50%;background:' + fb + ';margin-top:5px;flex:none"></span>' +
+      '<span style="flex:1;min-width:0;cursor:pointer" onclick="ktFokus(' + i + ')"><b style="display:block;font-size:15px">' + esc(x.tour || "–") + (x.abfahrt ? " · " + esc(parseInt(x.abfahrt, 10)) + " Uhr" : "") + ' · ' + esc(fn(x.fahrer)) + '</b>' +
+      '<span style="display:block;font-size:13px;color:#475569">' + fi.erledigt + ' von ' + fi.stopps + ' erledigt · ' + esc(relZeit(fi.letzter)) + (fi.probl ? ' · <b style="color:#b91c1c">' + fi.probl + ' Problem</b>' : '') + '</span>' +
+      '<span class="ld-bar" style="display:block;height:6px;margin-top:7px"><span style="display:block;height:100%;width:' + p + '%;background:' + fb + '"></span></span></span></div>';
+  }).join("") || '<p class="hinweis">Keine Fahrten im gewählten Zeitraum.</p>';
+  return '<div class="kt-wrap"><aside class="kt-liste" aria-label="Fahrten">' + liste +
+    '<div class="hinweis" style="margin-top:6px;font-size:13px;line-height:1.7"><span style="color:#15803d">●</span> erledigt  <span style="color:#64748b">○</span> noch offen  <span style="color:#b91c1c">●</span> Problem  ■ Lager<br>Auto = Ort des letzten Kundenscans (kein GPS). Ringfarbe = Tour.</div></aside>' +
+    '<div class="kt-map"><div id="kt-karte" style="position:absolute;inset:0"></div></div></div>' +
+    '<p class="hinweis">Kunden ohne Standort fehlen auf der Karte; Standorte holst du unter „Kundenliste“.</p>';
+}
+function ktUmschalten(i, an){ const x = window._ktFahrten[i]; if (!x) return; window._ktAus[x.basis + "|" + x.tag] = !an; if (ktMap) ktSicht = { c: ktMap.getCenter(), z: ktMap.getZoom() }; karteTabZeichnen(); }
+async function karteTabZeichnen(){
+  const el = $("kt-karte"); if (!el) return;
+  if (!Array.isArray(geoBestand)) geoBestand = await fsaApi.bueroGeo(A.token).catch(() => []);
+  try { await leafletLaden(); } catch (e) { el.innerHTML = '<div class="box leer">' + esc(e.message) + '</div>'; return; }
+  if (!$("kt-karte")) return;
+  if (ktMap) { ktMap.remove(); ktMap = null; }
+  const LL = window.L;
+  ktMap = LL.map("kt-karte");
+  LL.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap" }).addTo(ktMap);
+  const lager = (C.LAGER && C.LAGER.lat) ? [C.LAGER.lat, C.LAGER.lng] : [54.7686, 9.3202];
+  const punkte = [lager];
+  LL.marker(lager, { icon: LL.divIcon({ className: "", html: '<div style="width:22px;height:22px;background:#0f172a;border:3px solid #fff;border-radius:5px;box-shadow:0 1px 4px rgba(0,0,0,.4)"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(ktMap).bindPopup("Lager Handewitt");
+  window._ktMarker = {};
+  (window._ktFahrten || []).forEach((x, i) => {
+    if (window._ktAus[x.basis + "|" + x.tag]) return;
+    const fb = farbe(x.tour), fi = x.info;
+    fi.liste.filter(t => t.pos).forEach(t => {
+      const p = [t.pos.lat, t.pos.lng]; punkte.push(p);
+      const bg = t.status === "gruen" ? "#15803d" : t.status === "rot" ? "#b91c1c" : "#fff";
+      LL.marker(p, { icon: LL.divIcon({ className: "", html: '<div style="width:18px;height:18px;border-radius:50%;background:' + bg + ';border:3px solid ' + fb + ';box-shadow:0 1px 3px rgba(0,0,0,.35)"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) })
+        .addTo(ktMap).bindPopup('<b>' + esc(t.name) + '</b><br>' + esc(x.tour || "") + ' · ' + esc(fn(x.fahrer)) + '<br>' + (t.status === "gruen" ? "erledigt" : t.status === "rot" ? "Problem gemeldet" : "noch im Auto") + (t.zeit ? ' · ' + esc(zeitFmt(t.zeit)) + ' Uhr' : ''));
+    });
+    // Auto beim letzten Kundenscan
+    const letzte = fi.liste.filter(t => t.status !== "grau" && t.pos && t.zeit).sort((a, b) => a.zeit < b.zeit ? 1 : -1)[0];
+    const pos = letzte ? [letzte.pos.lat, letzte.pos.lng] : lager;
+    const auto = LL.marker(pos, { zIndexOffset: 1000, icon: LL.divIcon({ className: "", html: '<div style="display:inline-flex;align-items:center;gap:5px;background:#fff;border:2px solid ' + fb + ';border-radius:999px;padding:3px 9px 3px 4px;box-shadow:0 2px 8px rgba(15,23,42,.25);white-space:nowrap;font:700 12px Inter,system-ui,sans-serif;color:#0f172a;transform:translate(14px,-30px)"><span style="width:20px;height:20px;border-radius:50%;background:' + fb + ';display:inline-flex;align-items:center;justify-content:center"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M3 16V8h11v8M14 11h4l3 3v2h-7"></path><circle cx="7" cy="17" r="2"></circle><circle cx="17" cy="17" r="2"></circle></svg></span>' + esc(x.tour || "") + ' · ' + esc(fi.letzter ? zeitFmt(fi.letzter) : "–") + '</div>', iconSize: [0, 0], iconAnchor: [0, 0] }) }).addTo(ktMap);
+    auto.bindPopup('<b>' + esc(x.tour || "") + ' · ' + esc(fn(x.fahrer)) + '</b><br>' + esc(x.fahrzeug || "") + '<br>' + fi.erledigt + ' von ' + fi.stopps + ' Stopps · letzter Scan ' + esc(relZeit(fi.letzter)) +
+      (fi.offen.length ? '<br>Noch offen: ' + esc(fi.offen.slice(0, 3).map(t => t.name).join(", ")) + (fi.offen.length > 3 ? " …" : "") : "") + '<br><a href="#" onclick="karteOeffnen(' + i + ');return false">Stopps-Liste öffnen</a>');
+    window._ktMarker[i] = { auto, punkte: [pos].concat(fi.liste.filter(t => t.pos).map(t => [t.pos.lat, t.pos.lng])) };
+  });
+  if (ktSicht) { ktMap.setView(ktSicht.c, ktSicht.z); ktSicht = null; }
+  else ktMap.fitBounds(LL.latLngBounds(punkte).pad(0.12));
+}
+function ktFokus(i){
+  document.querySelectorAll(".kt-eintrag").forEach((e, j) => e.classList.toggle("an", j === i));
+  const m = window._ktMarker && window._ktMarker[i];
+  if (!ktMap || !m) return;
+  ktMap.fitBounds(window.L.latLngBounds(m.punkte.concat([[54.7686, 9.3202]])).pad(0.15));
+  m.auto.openPopup();
+}
+
 function kacheln(){
   const ls = scans.filter(s=>s.art==="ls"&&s.ergebnis==="ok").length;
   const kunden = new Set(scans.filter(s=>s.art==="kunde"||s.art==="uebergabe").map(s=>s.fahrer_id+"|"+s.kundennummer+"|"+lokalTag(s.zeit))).size;
@@ -378,10 +549,16 @@ function kacheln(){
     .map(([w,z])=>`<div class="kachel"><div class="zahl">${z}</div><div class="was">${w}</div></div>`).join("");
 }
 
+const TITEL = { leitstand:"Leitstand", karte:"Karte", touren:"Touren", lieferscheine:"Lieferscheine", fahrzeuge:"Fahrzeuge & km", probleme:"Probleme", kunden:"Kunden – zuletzt beliefert", auffaellig:"Auffällige Zeiten", alle:"Alle Scans", kundenliste:"Kundenliste" };
 function tab(t){
+  if (aktTab === "karte" && t === "karte" && ktMap) { ktSicht = { c: ktMap.getCenter(), z: ktMap.getZoom() }; }
+  if (ktMap) { ktMap.remove(); ktMap = null; }
   aktTab = t; document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("an", b.dataset.t===t));
-  const h = { touren, lieferscheine, fahrzeuge: fahrzeugeTab, probleme, kunden, auffaellig: auffaelligTab, alle, kundenliste }[t]();
+  $("seiten-titel").textContent = TITEL[t] || "";
+  $("kacheln").style.display = (t === "leitstand" || t === "karte") ? "none" : "";
+  const h = { leitstand: leitstandTab, karte: karteTab, touren, lieferscheine, fahrzeuge: fahrzeugeTab, probleme, kunden, auffaellig: auffaelligTab, alle, kundenliste }[t]();
   $("inhalt").innerHTML = h;
+  if (t === "karte") setTimeout(karteTabZeichnen, 0);
 }
 function tabelle(kopf, zeilen, leerText){
   if (!zeilen.length) return '<div class="box leer">' + esc(leerText) + '</div>';
