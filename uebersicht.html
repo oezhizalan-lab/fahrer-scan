@@ -501,23 +501,39 @@ function dashboardTab(){
   const mehrereTage = new Set(f.map(x => lokalTag(x.tag))).size > 1;
   const heuteT = lokalTag(new Date().toISOString()), gesternD = new Date(); gesternD.setDate(gesternD.getDate() - 1);
   const tagName = t => t === heuteT ? "Heute" : t === lokalTag(gesternD.toISOString()) ? "Gestern" : tagFmt(t + "T12:00:00");
+  // eine Zeile je Tag + Tour; die Abfahrten wählt man im Detail
+  const gruppen = [], gIdx = {};
+  f.forEach((x, n) => { const k = lokalTag(x.tag) + "|" + (x.tour || "–"); if (!(k in gIdx)) { gIdx[k] = gruppen.length; gruppen.push({ tag: lokalTag(x.tag), tour: x.tour, fahrten: [] }); } gruppen[gIdx[k]].fahrten.push(n); });
+  gruppen.forEach(g => g.fahrten.sort((a, b) => ((f[a].abfahrt || "99") < (f[b].abfahrt || "99") ? -1 : 1)));
+  window._dbGruppen = gruppen;
+  const gAkt = gruppen.find(g => g.fahrten.includes(i));
   let letzterTag = null;
-  const liste = f.map((x, n) => {
-    const fi = x.info, fb = farbe(x.tour), an = n === i, p = fi.stopps ? Math.round(fi.erledigt / fi.stopps * 100) : 0;
-    const t = lokalTag(x.tag), kopf = mehrereTage && t !== letzterTag ? '<div class="hinweis" style="font-weight:700;font-size:14px;margin-top:' + (letzterTag ? '10' : '0') + 'px">' + esc(tagName(t)) + '</div>' : '';
-    letzterTag = t;
+  const liste = gruppen.map((g, n) => {
+    const fx = g.fahrten.map(k => f[k]), fb = farbe(g.tour), an = g === gAkt;
+    const erl = fx.reduce((a, x) => a + x.info.erledigt, 0), st = fx.reduce((a, x) => a + x.info.stopps, 0), p = st ? Math.round(erl / st * 100) : 0;
+    const abfs = Array.from(new Set(fx.map(x => x.abfahrt).filter(Boolean))).map(a => parseInt(a, 10));
+    const leute = Array.from(new Set(fx.map(x => fn(x.fahrer)))).join(", ");
+    const autos = Array.from(new Set(fx.map(x => x.fahrzeug).filter(Boolean))).join(", ");
+    const kopf = mehrereTage && g.tag !== letzterTag ? '<div class="hinweis" style="font-weight:700;font-size:14px;margin-top:' + (letzterTag ? '10' : '0') + 'px">' + esc(tagName(g.tag)) + '</div>' : '';
+    letzterTag = g.tag;
     return kopf + '<button class="db-tour" style="--r:' + (an ? fb : 'var(--r0)') + ';' + (an ? 'box-shadow:0 0 0 1px ' + fb : '') + '" onclick="dbWaehle(' + n + ')">' +
-      '<span style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%"><span class="ld-tour"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + fb + ';margin-right:8px;vertical-align:2px"></span>' + esc(x.tour || "–") +
-      ' <span style="font-family:Inter,sans-serif;font-size:14px;font-weight:600;color:var(--sub)">' + (x.abfahrt ? '· ' + esc(parseInt(x.abfahrt, 10)) + '-Uhr-Tour' : '') + (mehrereTage || heuteDrin ? '' : ' · ' + esc(tagFmt(x.tag))) + '</span></span>' +
-      '<span style="font-size:13px;color:var(--sub);white-space:nowrap">' + fi.erledigt + ' / ' + fi.stopps + ' Stopps</span></span>' +
-      '<span style="font-size:14px;color:var(--sub)">' + esc(fn(x.fahrer)) + (x.fahrzeug ? ' · ' + esc(x.fahrzeug) : '') + '</span>' +
+      '<span style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%"><span class="ld-tour"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + fb + ';margin-right:8px;vertical-align:2px"></span>' + esc(g.tour || "–") +
+      ' <span style="font-family:Inter,sans-serif;font-size:14px;font-weight:600;color:var(--sub)">' + (abfs.length ? '· ' + esc(abfs.join(" · ")) + ' Uhr' : '') + (mehrereTage || heuteDrin ? '' : ' · ' + esc(tagFmt(g.tag + "T12:00:00"))) + '</span></span>' +
+      '<span style="font-size:13px;color:var(--sub);white-space:nowrap">' + erl + ' / ' + st + ' Stopps</span></span>' +
+      '<span style="font-size:14px;color:var(--sub)">' + esc(leute) + (autos ? ' · ' + esc(autos) : '') + '</span>' +
       '<span class="ld-bar" style="display:block;height:6px;width:100%"><span style="display:block;height:100%;width:' + p + '%;background:' + fb + '"></span></span></button>';
   }).join("");
-  return kach + '<div class="db-grid" style="margin-top:6px"><section class="db-touren" aria-label="Touren"><div class="hinweis" style="text-transform:uppercase;letter-spacing:.6px;font-weight:700;font-size:13px">Touren · antippen</div>' + liste + '</section>' + dbDetail(f[i], i) + '</div>' +
+  // Abfahrten der gewählten Tour als Knöpfe
+  const knoepfe = gAkt && gAkt.fahrten.length > 1 ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">' + gAkt.fahrten.map(k => {
+    const x = f[k], an = k === i, fb = farbe(x.tour);
+    return '<button class="btn" style="' + (an ? 'background:' + fb + ' !important;border-color:' + fb + ' !important;color:#fff !important' : '') + '" onclick="dbWaehleFahrt(' + k + ')">' + (x.abfahrt ? esc(parseInt(x.abfahrt, 10)) + '-Uhr-Tour' : 'ohne Abfahrt') + ' · ' + esc(fn(x.fahrer)) + ' <span style="opacity:.75">(' + x.info.erledigt + '/' + x.info.stopps + ')</span></button>';
+  }).join("") + '</div>' : '';
+  return kach + '<div class="db-grid" style="margin-top:6px"><section class="db-touren" aria-label="Touren"><div class="hinweis" style="text-transform:uppercase;letter-spacing:.6px;font-weight:700;font-size:13px">Touren · antippen</div>' + liste + '</section>' + dbDetail(f[i], i, knoepfe) + '</div>' +
     (heuteDrin ? '<p class="hinweis">Aktualisiert sich jede Minute von selbst. Stand ' + esc(zeitFmt(new Date().toISOString())) + ' Uhr.</p>' : '');
 }
-function dbWaehle(n){ const x = window._fahrten[n]; if (!x) return; dbAuswahl = x.basis + "|" + x.tag + "|" + (x.abfahrt || ""); tab("dashboard"); }
-function dbDetail(x, i){
+function dbWaehleFahrt(n){ const x = window._fahrten[n]; if (!x) return; dbAuswahl = x.basis + "|" + x.tag + "|" + (x.abfahrt || ""); tab("dashboard"); }
+function dbWaehle(g){ const gr = (window._dbGruppen || [])[g]; if (!gr) return; const f = window._fahrten; const k = gr.fahrten.find(n => f[n].info.laufend); dbWaehleFahrt(k != null ? k : gr.fahrten[gr.fahrten.length - 1]); }
+function dbDetail(x, i, knoepfe){
   const fb = farbe(x.tour), fi = x.info;
   const km = (checkins.filter(c => c.fahrzeug === x.fahrzeug && lokalTag(c.zeit) === lokalTag(x.tag)).sort((a, b) => a.zeit < b.zeit ? -1 : 1)[0] || {}).km_stand;
   // Stopps: erledigte in Scan-Reihenfolge, dann offene
@@ -549,6 +565,7 @@ function dbDetail(x, i){
     '<div class="ld-tour" style="font-size:25px"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:' + fb + ';margin-right:10px;vertical-align:3px"></span>' + esc(x.tour || "–") + (x.abfahrt ? ' · ' + esc(parseInt(x.abfahrt, 10)) + '-Uhr-Tour' : '') + (lokalTag(x.tag) !== lokalTag(new Date().toISOString()) ? ' <span style="font-family:Inter,sans-serif;font-size:15px;font-weight:600;color:var(--sub)">· ' + esc(tagFmt(x.tag)) + '</span>' : '') + '</div>' +
     '<div style="font-size:15px;color:var(--sub);margin-top:4px">Gefahren von <b style="color:inherit">' + esc(fn(x.fahrer)) + '</b>' + (x.fahrzeug ? ' · ' + esc(x.fahrzeug) : '') + (km != null ? ' · km-Stand ' + Number(km).toLocaleString("de-DE") : '') + ' · letzter Scan ' + esc(relZeit(fi.letzter)) + '</div></div>' +
     '<button class="btn" onclick="karteOeffnen(' + i + ')">Auf Karte zeigen</button></div>' +
+    (knoepfe || '') +
     '<div><div class="hinweis" style="text-transform:uppercase;letter-spacing:.5px;font-weight:700;font-size:13px;margin-bottom:10px">Stopps</div><ol style="list-style:none;margin:0;padding:0">' + (stopps || '<li class="hinweis">Noch keine Stopps.</li>') + '</ol></div>' +
     '<div><div class="hinweis" style="text-transform:uppercase;letter-spacing:.5px;font-weight:700;font-size:13px;margin-bottom:10px">Lieferscheine verfolgen</div>' +
     tabelle(["LS", "Kunde", "Gepackt von", "Ausgeliefert von", "Status"], zeilen, "Noch keine Lieferscheine gepackt.") + '</div></section>';
