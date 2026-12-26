@@ -176,7 +176,7 @@ const lokalTag = iso => { const d = new Date(iso); return d.getFullYear()+"-"+St
 const tourKey = t => String(t||"").replace(/^\s*tour\s*/i,"").replace(/\s+/g,"").toUpperCase().replace(/Ü/g,"UE");
 const farbe = t => C.TOUR_FARBEN[(tourKey(t).match(/^[A-Z]+/)||[""])[0]] || "#111827";
 const dauer = (a,b) => { if(!a||!b) return "–"; const m = Math.round((new Date(b)-new Date(a))/60000); return Math.floor(m/60)+":"+String(m%60).padStart(2,"0")+" Std."; };
-const ARTEN = { tourwahl:"Tour gewählt", beladen:"Eingeladen", kunde:"Kunde gescannt", uebergabe:"Übergabe gescannt", ls:"LS gescannt", nicht_zugestellt:"Nicht zugestellt", ausgeladen:"Wieder ausgeladen", checkin:"Eingecheckt (km)" };
+const ARTEN = { tourwahl:"Tour gewählt", beladen:"Gepackt", kunde:"Kunde gescannt", uebergabe:"Übergabe gescannt", ls:"LS gescannt", nicht_zugestellt:"Nicht zugestellt", ausgeladen:"Wieder ausgeladen", checkin:"Eingecheckt (km)" };
 
 let A = null, scans = [], letzte = [], fahrerNamen = {}, aktTab = "dashboard", von, bis, checkins = [], fahrzeugListe = [];
 
@@ -542,7 +542,7 @@ function dbDetail(x, i){
     '<button class="btn" onclick="karteOeffnen(' + i + ')">Auf Karte zeigen</button></div>' +
     '<div><div class="hinweis" style="text-transform:uppercase;letter-spacing:.5px;font-weight:700;font-size:13px;margin-bottom:10px">Stopps</div><ol style="list-style:none;margin:0;padding:0">' + (stopps || '<li class="hinweis">Noch keine Stopps.</li>') + '</ol></div>' +
     '<div><div class="hinweis" style="text-transform:uppercase;letter-spacing:.5px;font-weight:700;font-size:13px;margin-bottom:10px">Lieferscheine verfolgen</div>' +
-    tabelle(["LS", "Kunde", "Gepackt / eingeladen von", "Ausgeliefert von", "Status"], zeilen, "Noch keine Lieferscheine eingeladen.") + '</div></section>';
+    tabelle(["LS", "Kunde", "Gepackt von", "Ausgeliefert von", "Status"], zeilen, "Noch keine Lieferscheine gepackt.") + '</div></section>';
 }
 
 // ---------- Leitstand: was gerade auf der Straße ist ----------
@@ -581,7 +581,7 @@ function leitstandTab(){
     const fi = x.info, prozent = fi.stopps ? Math.round(fi.erledigt / fi.stopps * 100) : 0, fb = farbe(x.tour);
     const offenNamen = fi.offen.map(t => t.name);
     const next = fi.laufend ? '<span><span style="color:#475569">Noch offen:</span> <b>' + esc(offenNamen.slice(0, 2).join(", ")) + '</b>' + (offenNamen.length > 2 ? ' +' + (offenNamen.length - 2) : '') + '</span>'
-      : '<span style="color:#475569">' + (fi.stopps ? 'Alle Stopps erledigt' : 'Noch nichts eingeladen') + '</span>';
+      : '<span style="color:#475569">' + (fi.stopps ? 'Alle Stopps erledigt' : 'Noch nichts gepackt') + '</span>';
     return '<article class="ld-karte"><div style="height:6px;background:' + fb + '"></div><div class="in">' +
       '<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div><div class="ld-tour">' + esc(x.tour || "–") +
       ' <span style="font-family:Inter,sans-serif;font-size:14px;font-weight:600;color:#475569">' + (x.abfahrt ? "· " + esc(parseInt(x.abfahrt, 10)) + " Uhr" : "") + (heuteDrin ? "" : " · " + esc(tagFmt(x.tag))) + '</span></div>' +
@@ -720,7 +720,7 @@ function touren(){
   return '<h3 style="margin:16px 0 8px">Pro Fahrer im gewählten Zeitraum · gesamt ' + ges.toLocaleString("de-DE") + ' km gefahren</h3>' +
     tabelle(["Fahrer","Fahrten","Stopps","LS zugestellt","km gefahren"], zs, "Keine Fahrten im gewählten Zeitraum.") +
     '<h3 style="margin:20px 0 8px">Einzelne Fahrten</h3>' +
-    tabelle(["Tag","Fahrer","Tour","Abfahrt","Tour gewählt","Erster LS geladen","Erster Kunde","Letzter LS","Dauer","Stopps","LS geladen","LS zugestellt","Fahrzeug","Probleme","Karte"], z, "Keine Touren im gewählten Zeitraum.") +
+    tabelle(["Tag","Fahrer","Tour","Abfahrt","Tour gewählt","Erster LS gepackt","Erster Kunde","Letzter LS","Dauer","Stopps","LS gepackt","LS zugestellt","Fahrzeug","Probleme","Karte"], z, "Keine Touren im gewählten Zeitraum.") +
     '<p class="hinweis" style="margin-top:8px">km gefahren = aus den km-Ständen, die die Fahrer morgens beim Einchecken eintragen (Reiter „Fahrzeuge &amp; km“). Die km eines Tages stehen nach dem nächsten Einchecken fest.</p>';
 }
 function probleme(){
@@ -767,10 +767,10 @@ function lieferscheine(){
     H(pill[x.status] + (x.falsch ? ' <span class="pill falsch">'+x.falsch+'× falsch gescannt</span>' : "")),
     x.zuFahrer ? fn(x.zuFahrer) + (x.ladeFahrer && x.zuFahrer !== x.ladeFahrer ? " ⚠" : "") : (x.ausFahrer ? "ausgeladen von " + fn(x.ausFahrer) : "–"),
     x.zuZeit ? vollFmt(x.zuZeit) : (x.ausZeit ? vollFmt(x.ausZeit) : "–"), x.grund || ""]);
-  const t = tabelle(["LS","Kunde","Eingeladen von","Eingeladen um","Tour","Abfahrt","Status","Zugestellt von","Zugestellt um","Grund"], z, "Keine Lieferscheine im gewählten Zeitraum.");
+  const t = tabelle(["LS","Kunde","Gepackt von","Gepackt um","Tour","Abfahrt","Status","Zugestellt von","Zugestellt um","Grund"], z, "Keine Lieferscheine im gewählten Zeitraum.");
   if (window._nurTabelle) return t;
   return '<div style="margin:12px 0"><label for="lss" class="hinweis">LS-Nummer, Kunde oder Fahrer suchen: </label><input id="lss" class="btn" style="min-width:260px" value="'+esc(window._lss||"")+'" oninput="lsSuche(this.value)"></div>' +
-    '<p class="hinweis" style="margin-bottom:10px">Jeder Lieferschein im gewählten Zeitraum: wer ihn mit welchem Fahrerzugang eingeladen hat und wer ihn zugestellt hat. ⚠ = anderer Fahrer als beim Einladen.</p><div id="lstab">' + t + '</div>';
+    '<p class="hinweis" style="margin-bottom:10px">Jeder Lieferschein im gewählten Zeitraum: wer ihn mit welchem Zugang gepackt hat und wer ihn zugestellt hat. ⚠ = anderer Fahrer als beim Packen.</p><div id="lstab">' + t + '</div>';
 }
 function lsSuche(v){ window._lss = v; window._nurTabelle = true; $("lstab").innerHTML = lieferscheine(); window._nurTabelle = false; }
 function kundenSuche(v){ window._ks = v; window._nurTabelle = true; $("ktab").innerHTML = kunden(); window._nurTabelle = false; }
