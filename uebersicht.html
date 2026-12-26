@@ -176,7 +176,7 @@ const lokalTag = iso => { const d = new Date(iso); return d.getFullYear()+"-"+St
 const tourKey = t => String(t||"").replace(/^\s*tour\s*/i,"").replace(/\s+/g,"").toUpperCase().replace(/Ü/g,"UE");
 const farbe = t => C.TOUR_FARBEN[(tourKey(t).match(/^[A-Z]+/)||[""])[0]] || "#111827";
 const dauer = (a,b) => { if(!a||!b) return "–"; const m = Math.round((new Date(b)-new Date(a))/60000); return Math.floor(m/60)+":"+String(m%60).padStart(2,"0")+" Std."; };
-const ARTEN = { tourwahl:"Tour gewählt", beladen:"Gepackt", kunde:"Kunde gescannt", uebergabe:"Übergabe gescannt", ls:"LS gescannt", nicht_zugestellt:"Nicht zugestellt", ausgeladen:"Wieder ausgeladen", checkin:"Eingecheckt (km)" };
+const ARTEN = { tourwahl:"Tour gewählt", beladen:"Gepackt", kunde:"Kunde gescannt", uebergabe:"Übergabe gescannt", ls:"LS gescannt", nicht_zugestellt:"Nicht zugestellt", ausgeladen:"Wieder entfernt", checkin:"Eingecheckt (km)" };
 
 let A = null, scans = [], letzte = [], fahrerNamen = {}, aktTab = "dashboard", von, bis, checkins = [], fahrzeugListe = [];
 
@@ -528,11 +528,11 @@ function dbDetail(x, i){
     if (!s.belegnummer) return;
     const l = ls[s.belegnummer] || (ls[s.belegnummer] = { nr: s.belegnummer, kunde: "", status: "im Auto" });
     if (s.art === "beladen") { l.kunde = s.kundenname || ("Kd " + s.kundennummer); l.gepackt = fn(s.fahrer_id) + " · " + zeitFmt(s.zeit); l.status = "im Auto"; l.geliefert = null; }
-    if (s.art === "ausgeladen") l.status = "ausgeladen";
+    if (s.art === "ausgeladen") l.status = "entfernt";
     if (s.art === "ls" && s.ergebnis === "ok") { l.geliefert = fn(s.fahrer_id) + " · " + zeitFmt(s.zeit); l.status = "zugestellt"; }
     if (s.art === "nicht_zugestellt") { l.status = "nicht zugestellt"; l.grund = s.grund; }
   });
-  const chip = { "zugestellt": "ok", "im Auto": "grau", "ausgeladen": "grau", "nicht zugestellt": "falsch" };
+  const chip = { "zugestellt": "ok", "im Auto": "grau", "entfernt": "grau", "nicht zugestellt": "falsch" };
   const zeilen = Object.values(ls).filter(l => l.gepackt).map(l => [l.nr, l.kunde, l.gepackt || "–", l.geliefert || "–",
     H('<span class="pill ' + chip[l.status] + '">' + esc(l.status) + '</span>' + (l.grund ? ' <span class="hinweis" style="font-size:12px">' + esc(l.grund) + '</span>' : ''))]);
   return '<section class="db-detail" aria-label="Tour im Detail">' +
@@ -560,7 +560,7 @@ function fahrtInfo(x){
   let chip = ["unterwegs", "#dcfce7", "#166534"];
   if (liste.length && !offen.length) chip = ["fertig", "#e2e8f0", "#334155"];
   else if (probl) chip = [probl + (probl > 1 ? " Probleme" : " Problem"), "#fee2e2", "#991b1b"];
-  else if (!besucht) chip = ["wird geladen", "#fef3c7", "#78350f"];
+  else if (!besucht) chip = ["wird gepackt", "#fef3c7", "#78350f"];
   return { liste, erledigt, probl, offen, stopps: liste.length, letzter, laufend: offen.length > 0, chip };
 }
 function leitstandTab(){
@@ -761,11 +761,11 @@ function lieferscheine(){
   const l = Object.values(g).filter(x => !suche || (x.beleg+" "+(x.name||"")+" "+(x.kd||"")+" "+fn(x.ladeFahrer)).toLowerCase().includes(suche))
                             .sort((a,b)=>(a.ladeZeit||a.zuZeit||"")<(b.ladeZeit||b.zuZeit||"")?1:-1);
   const pill = { geladen:'<span class="pill offen">Im Auto</span>', zugestellt:'<span class="pill ok">Zugestellt</span>',
-                 nicht:'<span class="pill falsch">Nicht zugestellt</span>', ausgeladen:'<span class="pill grau">Wieder ausgeladen</span>', "":'<span class="pill grau">nur beim Kunden gescannt</span>' };
+                 nicht:'<span class="pill falsch">Nicht zugestellt</span>', ausgeladen:'<span class="pill grau">Wieder entfernt</span>', "":'<span class="pill grau">nur beim Kunden gescannt</span>' };
   const z = l.map(x => [x.beleg, (x.name||"") + (x.kd?" ("+x.kd+")":""),
     x.ladeFahrer ? fn(x.ladeFahrer) : "–", x.ladeZeit ? vollFmt(x.ladeZeit) : "–", tourZelle(x.tour), x.abfahrt ? x.abfahrt + " Uhr" : "–",
     H(pill[x.status] + (x.falsch ? ' <span class="pill falsch">'+x.falsch+'× falsch gescannt</span>' : "")),
-    x.zuFahrer ? fn(x.zuFahrer) + (x.ladeFahrer && x.zuFahrer !== x.ladeFahrer ? " ⚠" : "") : (x.ausFahrer ? "ausgeladen von " + fn(x.ausFahrer) : "–"),
+    x.zuFahrer ? fn(x.zuFahrer) + (x.ladeFahrer && x.zuFahrer !== x.ladeFahrer ? " ⚠" : "") : (x.ausFahrer ? "entfernt von " + fn(x.ausFahrer) : "–"),
     x.zuZeit ? vollFmt(x.zuZeit) : (x.ausZeit ? vollFmt(x.ausZeit) : "–"), x.grund || ""]);
   const t = tabelle(["LS","Kunde","Gepackt von","Gepackt um","Tour","Abfahrt","Status","Zugestellt von","Zugestellt um","Grund"], z, "Keine Lieferscheine im gewählten Zeitraum.");
   if (window._nurTabelle) return t;

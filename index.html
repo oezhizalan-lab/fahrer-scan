@@ -7,7 +7,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <title>ScanDrive</title>
-<meta name="claude:search" content="Handy-App für Auslieferungsfahrer: Name antippen, Tour wählen, Lieferscheine per QR-Code einladen und beim Kunden Kunden-QR und Lieferschein-QR scannen. Große grüne oder rote Rückmeldung, Gründe bei Problemen, Route in Google Maps. Testversion im Demo-Modus, ähnlich einer Zustell- oder Scanner-App.">
+<meta name="claude:search" content="Handy-App für Auslieferungsfahrer: Name antippen, Tour wählen, Lieferscheine per QR-Code packen und beim Kunden Kunden-QR und Lieferschein-QR scannen. Große grüne oder rote Rückmeldung, Gründe bei Problemen, Route in Google Maps. Testversion im Demo-Modus, ähnlich einer Zustell- oder Scanner-App.">
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#f3f4f6;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#111827;-webkit-tap-highlight-color:transparent}
@@ -167,12 +167,12 @@ label{font-size:15px;color:#374151;font-weight:600}
   <div class="pad" style="padding-top:14px;flex-grow:1">
     <div id="alt-banner" class="banner" style="display:none"></div>
     <div id="leer" class="card" style="display:none">
-      <h2>Noch keine Lieferscheine geladen</h2>
-      <p class="muted">Tippe auf „LS einladen“ und scanne alle Lieferscheine, die du mitnimmst.</p>
+      <h2>Noch keine Lieferscheine gepackt</h2>
+      <p class="muted">Tippe auf „LS packen“ und scanne alle Lieferscheine, die du mitnimmst.</p>
     </div>
     <div id="stopps" class="liste"></div>
     <div class="zweier">
-      <button class="btn btn-line" onclick="startBeladen()">LS einladen</button>
+      <button class="btn btn-line" onclick="startBeladen()">LS packen</button>
       <a id="btn-route" class="btn btn-line" href="#" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none" onclick="return routeHinweis()">Route in Maps</a>
     </div>
     <button id="btn-sort" class="btn btn-line" style="min-height:48px;font-size:16px" onclick="sortierenKnopf()">Nach Entfernung sortieren</button>
@@ -581,7 +581,7 @@ function zeigeHome(){
   $("k-abfahrt").textContent = L.abfahrt ? L.abfahrt + " Uhr ✎" : "Abfahrt: automatisch";
   $("k-fahrer").textContent = S.name;
   const g = gruppen(), fertig = g.filter(x=>x.fertig).length;
-  $("k-stand").textContent = g.length ? fertig + " von " + g.length + " Stopps erledigt" : "Noch nichts geladen";
+  $("k-stand").textContent = g.length ? fertig + " von " + g.length + " Stopps erledigt" : "Noch nichts gepackt";
   $("k-balken").style.width = g.length ? Math.round(fertig/g.length*100) + "%" : "0";
   $("leer").style.display = g.length ? "none" : "block";
   const ohnePos = g.filter(x => !x.fertig && !x.ort_).length;
@@ -651,9 +651,9 @@ function scannerSeite(modus){
     $("sc-kunde").style.whiteSpace = "pre-line"; }
   if (modus === "beladen") {
     $("sc-schritt").textContent = "Vor der Abfahrt";
-    $("sc-titel").textContent = "Lieferscheine einladen";
+    $("sc-titel").textContent = "Lieferscheine packen";
     $("sc-info").textContent = offeneLs().length + " LS im Auto. Einfach nacheinander scannen.";
-    $("btn-sc-zweit").textContent = "Fertig mit Einladen";
+    $("btn-sc-zweit").textContent = "Fertig mit Packen";
     $("btn-sc-zweit").onclick = zeigeHome;
   } else if (modus === "kunde") {
     $("sc-schritt").textContent = "Schritt 1 von 2";
@@ -751,7 +751,7 @@ window.fsaTestScan = gescannt;   // zum Ausprobieren ohne Kamera
 // Vor der Abfahrt
 async function einladen(c){
   if (c.typ !== "LS") { vib([80,60,80]); toast("Das ist kein Lieferschein."); return; }
-  if (L.ls[c.beleg]) { vib(60); toast("LS " + c.beleg + " ist schon geladen."); return; }
+  if (L.ls[c.beleg]) { vib(60); toast("LS " + c.beleg + " ist schon gepackt."); return; }
   // Abfahrt automatisch: beim ersten LS, und neu, wenn das Auto leer ist und die nächste Abfahrt dran ist
   const manuell = L.abfahrtManuell && (Date.now() - L.abfahrtManuell) < 90*60000;
   if (!L.abfahrt || (!offeneLs().length && !manuell)) {
@@ -765,14 +765,14 @@ async function einladen(c){
   const inselUeberNF = c.insel && /^NF/.test(tourKey(S.tour));
   if (kt.length && S.tour && !inselUeberNF && kt.indexOf(tourKey(S.tour)) < 0) {
     vib([200,100,200]);
-    if (!(await frage("Achtung: LS " + c.beleg + " (" + (c.name||c.kd) + ") gehört zu " + (/^\s*tour/i.test(c.tour) ? c.tour.trim() : "Tour " + c.tour) + ".\nDu fährst " + S.tour + ".\n\nTrotzdem einladen?", "Trotzdem einladen", "Nicht einladen"))) return;
+    if (!(await frage("Achtung: LS " + c.beleg + " (" + (c.name||c.kd) + ") gehört zu " + (/^\s*tour/i.test(c.tour) ? c.tour.trim() : "Tour " + c.tour) + ".\nDu fährst " + S.tour + ".\n\nTrotzdem packen?", "Trotzdem packen", "Nicht packen"))) return;
     if (L.ls[c.beleg]) return;
   }
   // Bekommt der Kunde diese Abfahrt überhaupt? (z. B. "ab 10 H", "nur 10 Uhr", "ohne 7:00 Uhr")
   const erlaubt = erlaubteAbfahrten(c.tour, S.tour);
   if (erlaubt.length && L.abfahrt && erlaubt.indexOf(parseInt(L.abfahrt, 10)) < 0) {
     vib([200,100,200]);
-    if (!(await frage("Achtung: " + (c.name||("Kd-Nr. " + c.kd)) + " wird laut Abisco nur zu diesen Abfahrten beliefert: " + erlaubt.map(h => h + ":00").join(", ") + " Uhr (" + c.tour + ").\nDu fährst die " + L.abfahrt + "-Uhr-Tour.\n\nTrotzdem einladen?", "Trotzdem einladen", "Nicht einladen"))) return;
+    if (!(await frage("Achtung: " + (c.name||("Kd-Nr. " + c.kd)) + " wird laut Abisco nur zu diesen Abfahrten beliefert: " + erlaubt.map(h => h + ":00").join(", ") + " Uhr (" + c.tour + ").\nDu fährst die " + L.abfahrt + "-Uhr-Tour.\n\nTrotzdem packen?", "Trotzdem packen", "Nicht packen"))) return;
     if (L.ls[c.beleg]) return;
   }
   L.ls[c.beleg] = Object.assign({}, c, { status:"geladen", geladen:new Date().toISOString() });
@@ -781,9 +781,9 @@ async function einladen(c){
   save("fsa_ladung", L);
   merke({ art:"beladen", belegnummer:c.beleg, kundennummer:c.kd, kundenname:c.name, plz:c.plz });
   vib(60);
-  if (c.unbekannt && !Object.keys(KUNDEN).length) toast("Geladen. Die Kundenliste fehlt noch auf diesem Handy – bitte mit Netz neu anmelden.", 3500);
-  else if (c.unbekannt) toast("Geladen. Kd-Nr. " + c.kd + " fehlt in der Kundenliste – bitte im Büro melden.", 3000);
-  else toast("✓ " + c.name + " geladen", 1500);
+  if (c.unbekannt && !Object.keys(KUNDEN).length) toast("Gepackt. Die Kundenliste fehlt noch auf diesem Handy – bitte mit Netz neu anmelden.", 3500);
+  else if (c.unbekannt) toast("Gepackt. Kd-Nr. " + c.kd + " fehlt in der Kundenliste – bitte im Büro melden.", 3000);
+  else toast("✓ " + c.name + " gepackt", 1500);
   $("sc-info").textContent = offeneLs().length + " LS im Auto. Einfach nacheinander scannen.";
 }
 
@@ -836,7 +836,7 @@ function restFuerKunde(){
 function zeigeOk(c){
   $("ok-text").textContent = aktKunde.typ==="UE" ? "Insel-Lieferschein für die Übergabe" : "Lieferschein gehört zu diesem Kunden";
   $("ok-kunde").textContent = aktKunde.name;
-  $("ok-ls").textContent = (aktKunde.typ==="UE" ? (c.name || "Kd-Nr. " + c.kd) + " · " : "Kd-Nr. " + c.kd + " · ") + "LS " + c.beleg + (L.ls[c.beleg].nichtGeladen ? " · war nicht eingeladen" : "");
+  $("ok-ls").textContent = (aktKunde.typ==="UE" ? (c.name || "Kd-Nr. " + c.kd) + " · " : "Kd-Nr. " + c.kd + " · ") + "LS " + c.beleg + (L.ls[c.beleg].nichtGeladen ? " · war nicht gepackt" : "");
   const r = restFuerKunde().length;
   $("ok-rest").style.display = "block";
   $("ok-rest").style.background = r ? "#fef3c7" : "#dcfce7";
@@ -979,7 +979,7 @@ function erlaubteAbfahrten(text, tour){
 function abfahrtWaehlen(){
   const knoepfe = (C.ABFAHRTEN || ["07:00","10:00","13:00","15:00"]).map(a => `<button class="wahl" style="${L.abfahrt===a?"border-color:#111827;border-width:3px":""}" onclick="abfahrtSetzen('${a}')">${a} Uhr${L.abfahrt===a?" <small>aktuell</small>":""}</button>`).join("");
   $("st-name").textContent = "Welche Abfahrt?";
-  $("st-info").textContent = "Die App wählt die Abfahrt beim Einladen automatisch nach der Uhrzeit. Hier kannst du sie ändern.";
+  $("st-info").textContent = "Die App wählt die Abfahrt beim Packen automatisch nach der Uhrzeit. Hier kannst du sie ändern.";
   $("st-liste").innerHTML = knoepfe;
   zeige("s-stopp");
 }
@@ -1000,19 +1000,19 @@ function zeigeStopp(key){
   const txt = { geladen:"im Auto", zugestellt:"zugestellt", nicht:"Problem gemeldet" };
   $("st-liste").innerHTML = g.ls.map(l => `<div class="ende-ls">
       <div><b>LS ${esc(l.beleg)}</b><div class="muted">${esc(txt[l.status]||l.status)}${l.insel ? " · " + esc(l.name || "") : ""}</div></div>
-      ${l.status === "geladen" ? `<button class="btn btn-line" style="min-height:48px;font-size:16px" onclick="ausladen(${esc(JSON.stringify(l.beleg))})">Wieder ausladen</button>` : ""}
+      ${l.status === "geladen" ? `<button class="btn btn-line" style="min-height:48px;font-size:16px" onclick="ausladen(${esc(JSON.stringify(l.beleg))})">Wieder entfernen</button>` : ""}
     </div>`).join("");
   zeige("s-stopp");
 }
 async function ausladen(beleg){
   const l = L.ls[beleg]; if (!l || l.status !== "geladen") return;
-  if (!(await frage("LS " + beleg + " (" + (l.name || "Kd-Nr. " + l.kd) + ") wieder ausladen?\nDer Lieferschein wird aus deiner Tour entfernt.", "Ausladen", "Abbrechen"))) return;
+  if (!(await frage("LS " + beleg + " (" + (l.name || "Kd-Nr. " + l.kd) + ") wieder entfernen?\nDer Lieferschein wird aus deiner Tour entfernt.", "Entfernen", "Abbrechen"))) return;
   delete L.ls[beleg];
   const k = gruppenKey(l);
   if (!Object.values(L.ls).some(x => gruppenKey(x) === k)) L.reihe = (L.reihe || []).filter(r => r !== k);
   save("fsa_ladung", L);
   merke({ art:"ausgeladen", belegnummer:l.beleg, kundennummer:l.kd, kundenname:l.name, plz:l.plz });
-  toast("LS " + beleg + " ausgeladen.");
+  toast("LS " + beleg + " entfernt.");
   if (gruppen().some(x => x.key === k)) zeigeStopp(k); else zeigeHome();
 }
 
