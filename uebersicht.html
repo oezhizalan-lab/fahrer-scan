@@ -68,9 +68,55 @@ th{background:#f9fafb;color:#374151;font-size:13px;position:sticky;top:0}
 .leer{padding:24px;color:#4b5563}
 .demo{background:#ede9fe;color:#4c1d95;text-align:center;font-size:13px;padding:6px}
 .hinweis{color:#4b5563;font-size:14px;margin:0}
+/* ===== Dunkles Design (Standard), Schalter oben rechts ===== */
+body.dunkel{background:#0b1120;color:#e2e8f0}
+body.dunkel .kopf{background:#0b1120;border-bottom:1px solid #1e293b}
+body.dunkel .wrap h1, body.dunkel h2, body.dunkel h3{color:#fff}
+body.dunkel .btn{background:#111a2e;border-color:#334155;color:#e2e8f0}
+body.dunkel .btn.an{background:#2563eb;border-color:#2563eb;color:#fff}
+body.dunkel .kachel, body.dunkel .box, body.dunkel .ld-karte, body.dunkel .ld-seite, body.dunkel .kt-wrap, body.dunkel .login{background:#111a2e;border-color:#1e293b;color:#e2e8f0}
+body.dunkel .kachel .zahl{color:#fff}
+body.dunkel .kachel .was, body.dunkel .hinweis, body.dunkel .leer, body.dunkel .meld small{color:#94a3b8}
+body.dunkel th{background:#0f1a30;color:#94a3b8;border-bottom-color:#334155}
+body.dunkel td{border-bottom-color:#1e293b;color:#cbd5e1}
+body.dunkel td b, body.dunkel td strong{color:#fff}
+body.dunkel input, body.dunkel select, body.dunkel textarea{background:#0f1a30;color:#e2e8f0;border-color:#334155}
+body.dunkel .ok{background:#14532d;color:#86efac}
+body.dunkel .falsch{background:#4c1414;color:#fca5a5}
+body.dunkel .offen{background:#422006;color:#fcd34d}
+body.dunkel .grau{background:#1e293b;color:#cbd5e1}
+body.dunkel .ld-bar{background:#1e293b}
+body.dunkel .ld-next{background:#0f1a30}
+body.dunkel .kt-liste, body.dunkel .kt-eintrag{border-color:#1e293b}
+body.dunkel .kt-eintrag.an{border-color:#60a5fa;box-shadow:0 0 0 1px #60a5fa}
+body.dunkel .linkbtn, body.dunkel a{color:#93c5fd}
+body.dunkel .demo{background:#2e1065;color:#ddd6fe}
+body.dunkel .fehler{color:#fca5a5}
+body.dunkel #karte-bg > div{background:#111a2e !important;color:#e2e8f0}
+body.dunkel [style*="background:#fef2f2"]{background:#2a1215 !important;border-color:#4c1414 !important}
+body.dunkel [style*="background:#fff7ed"]{background:#2a1a0a !important}
+body.dunkel [style*="background:#f8fafc"]{background:#0f1a30 !important}
+body.dunkel [style*="color:#475569"], body.dunkel [style*="color: #475569"]{color:#94a3b8 !important}
+body.dunkel [style*="color:#b91c1c"]{color:#f87171 !important}
+body.dunkel [style*="color:#15803d"]{color:#4ade80 !important}
+body.dunkel .leaflet-container{background:#0b1120}
+/* Dashboard */
+.db-grid{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.db-touren{flex:1 1 340px;min-width:0;display:flex;flex-direction:column;gap:10px}
+.db-tour{text-align:left;font:inherit;color:inherit;background:var(--k);border:2px solid var(--r);border-radius:14px;padding:13px 15px;cursor:pointer;display:flex;flex-direction:column;gap:8px}
+.db-detail{flex:999 1 620px;min-width:0;border-radius:18px;padding:20px 22px;display:flex;flex-direction:column;gap:16px;background:var(--k);border:1px solid var(--r0)}
+body{--k:#fff;--r0:#e2e8f0;--sub:#475569;--str:#e2e8f0}
+body.dunkel{--k:#111a2e;--r0:#1e293b;--sub:#94a3b8;--str:#1e293b}
+.db-stopp{display:flex;gap:14px}
+.db-stopp .nr{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:none;box-sizing:border-box}
+.db-stopp .linie{width:2px;flex:1;min-height:10px;background:var(--str)}
+.db-ring{width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none}
+.db-ring span{width:48px;height:48px;border-radius:50%;background:var(--k);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+.kopf .modus{order:2}
+.modus{border:1px solid #334155;background:transparent;color:#cbd5e1;border-radius:10px;height:40px;padding:0 12px;cursor:pointer;font-weight:600}
 </style>
 </head>
-<body>
+<body class="dunkel">
 <div id="demo" class="demo" style="display:none">Demo-Modus: zeigt die Scans, die auf diesem Gerät im Demo-Modus gemacht wurden</div>
 
 <div id="login" class="login" style="display:none">
@@ -84,7 +130,7 @@ th{background:#f9fafb;color:#374151;font-size:13px;position:sticky;top:0}
 <header id="kopf" class="kopf" style="display:none">
   <div class="logo"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3M8 12h8"></path></svg></i><b>ScanDrive</b><span>Clausen Autoteile · Büro</span></div>
   <div class="tabs" role="tablist">
-    <button class="tab an" data-t="leitstand" onclick="tab('leitstand')">Leitstand</button>
+    <button class="tab an" data-t="dashboard" onclick="tab('dashboard')">Dashboard</button>
     <button class="tab" data-t="karte" onclick="tab('karte')">Karte</button>
     <button class="tab" data-t="touren" onclick="tab('touren')">Touren</button>
     <button class="tab" data-t="lieferscheine" onclick="tab('lieferscheine')">Lieferscheine</button>
@@ -96,7 +142,8 @@ th{background:#f9fafb;color:#374151;font-size:13px;position:sticky;top:0}
     <button class="tab" data-t="kundenliste" onclick="tab('kundenliste')">Kundenliste</button>
   </div>
   <label class="suche"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
-    <input id="kopf-suche" aria-label="Suche" placeholder="Kunde, LS-Nr. oder Fahrer suchen" onkeydown="if(event.key==='Enter')kopfSuche(this.value)"></label>
+    <input id="kopf-suche" aria-label="Suche" placeholder="LS-Nr., Kunde oder Fahrer verfolgen" onkeydown="if(event.key==='Enter')kopfSuche(this.value)"></label>
+  <button class="modus" id="modus" onclick="modusWechseln()" aria-label="Hell oder dunkel">☀ Hell</button>
 </header>
 <div id="app" class="wrap" style="display:none">
   <div class="leiste">
@@ -131,7 +178,7 @@ const farbe = t => C.TOUR_FARBEN[(tourKey(t).match(/^[A-Z]+/)||[""])[0]] || "#11
 const dauer = (a,b) => { if(!a||!b) return "–"; const m = Math.round((new Date(b)-new Date(a))/60000); return Math.floor(m/60)+":"+String(m%60).padStart(2,"0")+" Std."; };
 const ARTEN = { tourwahl:"Tour gewählt", beladen:"Eingeladen", kunde:"Kunde gescannt", uebergabe:"Übergabe gescannt", ls:"LS gescannt", nicht_zugestellt:"Nicht zugestellt", ausgeladen:"Wieder ausgeladen", checkin:"Eingecheckt (km)" };
 
-let A = null, scans = [], letzte = [], fahrerNamen = {}, aktTab = "leitstand", von, bis, checkins = [], fahrzeugListe = [];
+let A = null, scans = [], letzte = [], fahrerNamen = {}, aktTab = "dashboard", von, bis, checkins = [], fahrzeugListe = [];
 
 if (fsaApi.demo) $("demo").style.display = "block";
 
@@ -141,7 +188,7 @@ async function anmelden(){
 }
 function start(){ $("login").style.display="none"; $("kopf").style.display="flex"; $("app").style.display="flex"; zeitraum(0);
   // Leitstand und Karte aktualisieren sich jede Minute von selbst
-  setInterval(() => { if ((aktTab === "leitstand" || aktTab === "karte") && !$("karte-bg") && Date.now() < new Date(bis).getTime() + 3600000 && !document.hidden) laden(true); }, 60000); }
+  setInterval(() => { if ((aktTab === "dashboard" || aktTab === "leitstand" || aktTab === "karte") && !$("karte-bg") && Date.now() < new Date(bis).getTime() + 3600000 && !document.hidden) laden(true); }, 60000); }
 function kopfSuche(v){ window._lss = v; tab("lieferscheine"); }
 
 function tagesGrenzen(tageZurueck, nurEinTag){
@@ -388,7 +435,7 @@ async function karteOeffnen(i){
   if (karteMap) { karteMap.remove(); karteMap = null; }
   const LL = window.L;
   karteMap = LL.map("karte");
-  LL.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap" }).addTo(karteMap);
+  kartenLayer(LL).addTo(karteMap);
   const lager = (C.LAGER && C.LAGER.lat) ? [C.LAGER.lat, C.LAGER.lng] : [54.7686, 9.3202];
   const punkte = [lager];
   LL.marker(lager, { icon: LL.divIcon({ className:"", html:'<div style="width:22px;height:22px;background:#111827;border:2px solid #fff;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,.4)"></div>', iconSize:[22,22], iconAnchor:[11,11] }) })
@@ -410,6 +457,92 @@ async function karteNeu(){
   const alt = window._fahrten && window._fahrten[karteIdx]; await laden();
   const f = window._fahrten || []; const i = f.findIndex(y => alt && y.basis === alt.basis && y.tag === alt.tag);
   karteOeffnen(i >= 0 ? i : karteIdx);
+}
+
+// ---------- Hell / Dunkel ----------
+function kartenLayer(LL){
+  return document.body.classList.contains("dunkel")
+    ? LL.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { maxZoom: 19, subdomains: "abcd", attribution: "© OpenStreetMap, © CARTO" })
+    : LL.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap" });
+}
+function modusSetzen(dunkel){
+  document.body.classList.toggle("dunkel", dunkel);
+  const b = $("modus"); if (b) b.textContent = dunkel ? "☀ Hell" : "☾ Dunkel";
+  try { localStorage.setItem("fsa_modus", dunkel ? "dunkel" : "hell"); } catch (e) {}
+}
+function modusWechseln(){ modusSetzen(!document.body.classList.contains("dunkel")); if (A) tab(aktTab); }
+try { modusSetzen(localStorage.getItem("fsa_modus") !== "hell"); } catch (e) {}
+
+// ---------- Dashboard: Touren anklicken, Stopps und LS verfolgen ----------
+let dbAuswahl = null;
+function dashboardTab(){
+  const f = fahrten().map(x => Object.assign(x, { info: fahrtInfo(x) }))
+    .sort((a, b) => (b.info.laufend - a.info.laufend) || ((a.abfahrt || "") < (b.abfahrt || "") ? -1 : 1) || (a.info.letzter < b.info.letzter ? 1 : -1));
+  window._fahrten = f;
+  const heuteDrin = new Date(bis) > new Date() && new Date(von) <= new Date();
+  const sumE = f.reduce((n, x) => n + x.info.erledigt, 0), sumS = f.reduce((n, x) => n + x.info.stopps, 0);
+  const lsZu = scans.filter(s => s.art === "ls" && s.ergebnis === "ok").length;
+  const unterwegs = f.filter(x => x.info.laufend);
+  const abf = Array.from(new Set(unterwegs.map(x => x.abfahrt).filter(Boolean))).map(a => parseInt(a, 10) + "-Uhr").join(", ");
+  const gestern = new Date(); gestern.setDate(gestern.getDate() - 1);
+  const kmG = tachoTage().filter(x => x.tag === lokalTag(gestern.toISOString())).reduce((n, x) => n + (x.gefahren > 0 ? x.gefahren : 0), 0);
+  const proz = sumS ? Math.round(sumE / sumS * 100) : 0;
+  const kach = '<div class="kacheln" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">' +
+    '<div class="kachel" style="display:flex;align-items:center;gap:16px"><div class="db-ring" style="background:conic-gradient(#22c55e 0 ' + proz + '%, var(--str) ' + proz + '% 100%)"><span>' + proz + ' %</span></div><div><div class="zahl">' + sumE + ' / ' + sumS + '</div><div class="was">Stopps erledigt</div></div></div>' +
+    '<div class="kachel"><div class="zahl">' + lsZu + '</div><div class="was">LS zugestellt' + (heuteDrin ? ' heute' : '') + '</div></div>' +
+    '<div class="kachel"><div class="zahl">' + unterwegs.length + '</div><div class="was">' + (unterwegs.length === 1 ? 'Auto' : 'Autos') + ' unterwegs' + (abf ? ' · ' + esc(abf) : '') + '</div></div>' +
+    '<div class="kachel"><div class="zahl">' + (heuteDrin ? kmG.toLocaleString("de-DE") : tachoImZeitraum().summe.toLocaleString("de-DE")) + ' km</div><div class="was">' + (heuteDrin ? 'gestern gefahren (km-Stand)' : 'gefahren im Zeitraum') + '</div></div></div>';
+  if (!f.length) return kach + '<div class="box leer" style="margin-top:6px">Noch keine Fahrten im gewählten Zeitraum.</div>';
+  let i = f.findIndex(x => dbAuswahl && x.basis + "|" + x.tag + "|" + (x.abfahrt || "") === dbAuswahl);
+  if (i < 0) i = 0;
+  const liste = f.map((x, n) => {
+    const fi = x.info, fb = farbe(x.tour), an = n === i, p = fi.stopps ? Math.round(fi.erledigt / fi.stopps * 100) : 0;
+    return '<button class="db-tour" style="--r:' + (an ? fb : 'var(--r0)') + ';' + (an ? 'box-shadow:0 0 0 1px ' + fb : '') + '" onclick="dbWaehle(' + n + ')">' +
+      '<span style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%"><span class="ld-tour"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + fb + ';margin-right:8px;vertical-align:2px"></span>' + esc(x.tour || "–") +
+      ' <span style="font-family:Inter,sans-serif;font-size:14px;font-weight:600;color:var(--sub)">' + (x.abfahrt ? '· ' + esc(parseInt(x.abfahrt, 10)) + '-Uhr-Tour' : '') + (heuteDrin ? '' : ' · ' + esc(tagFmt(x.tag))) + '</span></span>' +
+      '<span style="font-size:13px;color:var(--sub);white-space:nowrap">' + fi.erledigt + ' / ' + fi.stopps + ' Stopps</span></span>' +
+      '<span style="font-size:14px;color:var(--sub)">' + esc(fn(x.fahrer)) + (x.fahrzeug ? ' · ' + esc(x.fahrzeug) : '') + '</span>' +
+      '<span class="ld-bar" style="display:block;height:6px;width:100%"><span style="display:block;height:100%;width:' + p + '%;background:' + fb + '"></span></span></button>';
+  }).join("");
+  return kach + '<div class="db-grid" style="margin-top:6px"><section class="db-touren" aria-label="Touren"><div class="hinweis" style="text-transform:uppercase;letter-spacing:.6px;font-weight:700;font-size:13px">Touren · antippen</div>' + liste + '</section>' + dbDetail(f[i], i) + '</div>' +
+    (heuteDrin ? '<p class="hinweis">Aktualisiert sich jede Minute von selbst. Stand ' + esc(zeitFmt(new Date().toISOString())) + ' Uhr.</p>' : '');
+}
+function dbWaehle(n){ const x = window._fahrten[n]; if (!x) return; dbAuswahl = x.basis + "|" + x.tag + "|" + (x.abfahrt || ""); tab("dashboard"); }
+function dbDetail(x, i){
+  const fb = farbe(x.tour), fi = x.info;
+  const km = (checkins.filter(c => c.fahrzeug === x.fahrzeug && lokalTag(c.zeit) === lokalTag(x.tag)).sort((a, b) => a.zeit < b.zeit ? -1 : 1)[0] || {}).km_stand;
+  // Stopps: erledigte in Scan-Reihenfolge, dann offene
+  const erl = fi.liste.filter(t => t.status !== "grau").sort((a, b) => (a.zeit || "") < (b.zeit || "") ? -1 : 1);
+  const offen = fi.liste.filter(t => t.status === "grau");
+  const stopps = erl.concat(offen).map((t, n) => {
+    const fertig = t.status === "gruen", rot = t.status === "rot";
+    const bg = fertig ? "#16a34a" : rot ? "#dc2626" : "transparent", rand = fertig ? "#16a34a" : rot ? "#dc2626" : "#64748b";
+    const anzahl = Object.keys(t.ls).length;
+    return '<li class="db-stopp"><span style="display:flex;flex-direction:column;align-items:center;width:28px;flex:none"><span class="nr" style="background:' + bg + ';border:2px solid ' + rand + ';color:' + (fertig || rot ? '#fff' : 'var(--sub)') + '">' + (n + 1) + '</span><span class="linie"></span></span>' +
+      '<span style="flex:1;min-width:0;padding-bottom:12px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><span><b style="font-size:15px">' + esc(t.name) + '</b><span style="display:block;font-size:13px;color:var(--sub)">' + anzahl + ' LS</span></span>' +
+      '<span style="font-size:14px;font-weight:600;white-space:nowrap;color:' + (fertig ? '#22c55e' : rot ? '#ef4444' : 'var(--sub)') + '">' + (fertig ? 'zugestellt ' + esc(zeitFmt(t.zeit)) : rot ? 'Problem ' + esc(zeitFmt(t.zeit)) : 'noch offen') + '</span></span></li>';
+  }).join("");
+  // Lieferscheine verfolgen
+  const ls = {};
+  (x.scans || []).slice().sort((a, b) => a.zeit < b.zeit ? -1 : 1).forEach(s => {
+    if (!s.belegnummer) return;
+    const l = ls[s.belegnummer] || (ls[s.belegnummer] = { nr: s.belegnummer, kunde: "", status: "im Auto" });
+    if (s.art === "beladen") { l.kunde = s.kundenname || ("Kd " + s.kundennummer); l.gepackt = fn(s.fahrer_id) + " · " + zeitFmt(s.zeit); l.status = "im Auto"; l.geliefert = null; }
+    if (s.art === "ausgeladen") l.status = "ausgeladen";
+    if (s.art === "ls" && s.ergebnis === "ok") { l.geliefert = fn(s.fahrer_id) + " · " + zeitFmt(s.zeit); l.status = "zugestellt"; }
+    if (s.art === "nicht_zugestellt") { l.status = "nicht zugestellt"; l.grund = s.grund; }
+  });
+  const chip = { "zugestellt": "ok", "im Auto": "grau", "ausgeladen": "grau", "nicht zugestellt": "falsch" };
+  const zeilen = Object.values(ls).filter(l => l.gepackt).map(l => [l.nr, l.kunde, l.gepackt || "–", l.geliefert || "–",
+    H('<span class="pill ' + chip[l.status] + '">' + esc(l.status) + '</span>' + (l.grund ? ' <span class="hinweis" style="font-size:12px">' + esc(l.grund) + '</span>' : ''))]);
+  return '<section class="db-detail" aria-label="Tour im Detail">' +
+    '<div style="display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:flex-start"><div>' +
+    '<div class="ld-tour" style="font-size:25px"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:' + fb + ';margin-right:10px;vertical-align:3px"></span>' + esc(x.tour || "–") + (x.abfahrt ? ' · ' + esc(parseInt(x.abfahrt, 10)) + '-Uhr-Tour' : '') + '</div>' +
+    '<div style="font-size:15px;color:var(--sub);margin-top:4px">Gefahren von <b style="color:inherit">' + esc(fn(x.fahrer)) + '</b>' + (x.fahrzeug ? ' · ' + esc(x.fahrzeug) : '') + (km != null ? ' · km-Stand ' + Number(km).toLocaleString("de-DE") : '') + ' · letzter Scan ' + esc(relZeit(fi.letzter)) + '</div></div>' +
+    '<button class="btn" onclick="karteOeffnen(' + i + ')">Auf Karte zeigen</button></div>' +
+    '<div><div class="hinweis" style="text-transform:uppercase;letter-spacing:.5px;font-weight:700;font-size:13px;margin-bottom:10px">Stopps</div><ol style="list-style:none;margin:0;padding:0">' + (stopps || '<li class="hinweis">Noch keine Stopps.</li>') + '</ol></div>' +
+    '<div><div class="hinweis" style="text-transform:uppercase;letter-spacing:.5px;font-weight:700;font-size:13px;margin-bottom:10px">Lieferscheine verfolgen</div>' +
+    tabelle(["LS", "Kunde", "Gepackt / eingeladen von", "Ausgeliefert von", "Status"], zeilen, "Noch keine Lieferscheine eingeladen.") + '</div></section>';
 }
 
 // ---------- Leitstand: was gerade auf der Straße ist ----------
@@ -507,7 +640,7 @@ async function karteTabZeichnen(){
   if (ktMap) { ktMap.remove(); ktMap = null; }
   const LL = window.L;
   ktMap = LL.map("kt-karte");
-  LL.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "© OpenStreetMap" }).addTo(ktMap);
+  kartenLayer(LL).addTo(ktMap);
   const lager = (C.LAGER && C.LAGER.lat) ? [C.LAGER.lat, C.LAGER.lng] : [54.7686, 9.3202];
   const punkte = [lager];
   LL.marker(lager, { icon: LL.divIcon({ className: "", html: '<div style="width:22px;height:22px;background:#0f172a;border:3px solid #fff;border-radius:5px;box-shadow:0 1px 4px rgba(0,0,0,.4)"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(ktMap).bindPopup("Lager Handewitt");
@@ -549,14 +682,14 @@ function kacheln(){
     .map(([w,z])=>`<div class="kachel"><div class="zahl">${z}</div><div class="was">${w}</div></div>`).join("");
 }
 
-const TITEL = { leitstand:"Leitstand", karte:"Karte", touren:"Touren", lieferscheine:"Lieferscheine", fahrzeuge:"Fahrzeuge & km", probleme:"Probleme", kunden:"Kunden – zuletzt beliefert", auffaellig:"Auffällige Zeiten", alle:"Alle Scans", kundenliste:"Kundenliste" };
+const TITEL = { dashboard:"Dashboard", leitstand:"Leitstand", karte:"Karte", touren:"Touren", lieferscheine:"Lieferscheine", fahrzeuge:"Fahrzeuge & km", probleme:"Probleme", kunden:"Kunden – zuletzt beliefert", auffaellig:"Auffällige Zeiten", alle:"Alle Scans", kundenliste:"Kundenliste" };
 function tab(t){
   if (aktTab === "karte" && t === "karte" && ktMap) { ktSicht = { c: ktMap.getCenter(), z: ktMap.getZoom() }; }
   if (ktMap) { ktMap.remove(); ktMap = null; }
   aktTab = t; document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("an", b.dataset.t===t));
   $("seiten-titel").textContent = TITEL[t] || "";
-  $("kacheln").style.display = (t === "leitstand" || t === "karte") ? "none" : "";
-  const h = { leitstand: leitstandTab, karte: karteTab, touren, lieferscheine, fahrzeuge: fahrzeugeTab, probleme, kunden, auffaellig: auffaelligTab, alle, kundenliste }[t]();
+  $("kacheln").style.display = (t === "leitstand" || t === "karte" || t === "dashboard") ? "none" : "";
+  const h = { dashboard: dashboardTab, leitstand: leitstandTab, karte: karteTab, touren, lieferscheine, fahrzeuge: fahrzeugeTab, probleme, kunden, auffaellig: auffaelligTab, alle, kundenliste }[t]();
   $("inhalt").innerHTML = h;
   if (t === "karte") setTimeout(karteTabZeichnen, 0);
 }
