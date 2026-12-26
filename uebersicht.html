@@ -259,6 +259,7 @@ function fahrten(){
   scans.slice().sort((a,b)=>a.zeit<b.zeit?-1:1).forEach(s => {
     const basis = lokalTag(s.zeit) + "|" + s.fahrer_id + "|" + tourKey(s.tour);
     if (s.art==="tourwahl") { if (!s.abfahrt && !wahl[basis]) wahl[basis] = s.zeit; if (s.abfahrt && offen[basis]) offen[basis].abfahrt = s.abfahrt; return; }
+    if (s.art==="checkin") { if (offen[basis] && s.fahrzeug) offen[basis].fahrzeug = s.fahrzeug; return; }
     let x = offen[basis];
     if (!x || (s.art==="beladen" && x.stopps.size > 0)) {
       x = offen[basis] = { basis, tag:s.zeit, fahrer:s.fahrer_id, tour:s.tour, abfahrt:"", wahl:null, beladen:null, ersterKunde:null, letzter:null, geladen:0, ok:0, probl:0, stopps:new Set(), stoppScans:[] };
@@ -477,10 +478,11 @@ try { modusSetzen(localStorage.getItem("fsa_modus") !== "hell"); } catch (e) {}
 // ---------- Dashboard: Touren anklicken, Stopps und LS verfolgen ----------
 let dbAuswahl = null;
 function dashboardTab(){
-  const f = fahrten().map(x => Object.assign(x, { info: fahrtInfo(x) }))
+  const f = fahrten().map(x => Object.assign(x, { info: fahrtInfo(x) })).filter(x => x.info.stopps > 0 || x.geladen > 0)
     .sort((a, b) => (lokalTag(b.tag) > lokalTag(a.tag) ? 1 : lokalTag(b.tag) < lokalTag(a.tag) ? -1 : 0) || (b.info.laufend - a.info.laufend) || ((a.abfahrt || "") < (b.abfahrt || "") ? -1 : 1) || (a.info.letzter < b.info.letzter ? 1 : -1));
   window._fahrten = f;
   const heuteDrin = new Date(bis) > new Date() && new Date(von) <= new Date();
+  const nurHeute = heuteDrin && (new Date(bis) - new Date(von)) <= 86400000 * 1.05;
   const sumE = f.reduce((n, x) => n + x.info.erledigt, 0), sumS = f.reduce((n, x) => n + x.info.stopps, 0);
   const lsZu = scans.filter(s => s.art === "ls" && s.ergebnis === "ok").length;
   const unterwegs = f.filter(x => x.info.laufend);
@@ -490,9 +492,9 @@ function dashboardTab(){
   const proz = sumS ? Math.round(sumE / sumS * 100) : 0;
   const kach = '<div class="kacheln" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">' +
     '<div class="kachel" style="display:flex;align-items:center;gap:16px"><div class="db-ring" style="background:conic-gradient(#22c55e 0 ' + proz + '%, var(--str) ' + proz + '% 100%)"><span>' + proz + ' %</span></div><div><div class="zahl">' + sumE + ' / ' + sumS + '</div><div class="was">Stopps erledigt</div></div></div>' +
-    '<div class="kachel"><div class="zahl">' + lsZu + '</div><div class="was">LS zugestellt' + (heuteDrin ? ' heute' : '') + '</div></div>' +
+    '<div class="kachel"><div class="zahl">' + lsZu + '</div><div class="was">LS zugestellt' + (nurHeute ? ' heute' : '') + '</div></div>' +
     '<div class="kachel"><div class="zahl">' + unterwegs.length + '</div><div class="was">' + (unterwegs.length === 1 ? 'Auto' : 'Autos') + ' unterwegs' + (abf ? ' · ' + esc(abf) : '') + '</div></div>' +
-    '<div class="kachel"><div class="zahl">' + (heuteDrin ? kmG.toLocaleString("de-DE") : tachoImZeitraum().summe.toLocaleString("de-DE")) + ' km</div><div class="was">' + (heuteDrin ? 'gestern gefahren (km-Stand)' : 'gefahren im Zeitraum') + '</div></div></div>';
+    '<div class="kachel"><div class="zahl">' + (nurHeute ? kmG.toLocaleString("de-DE") : tachoImZeitraum().summe.toLocaleString("de-DE")) + ' km</div><div class="was">' + (nurHeute ? 'gestern gefahren (km-Stand)' : 'gefahren im Zeitraum (km-Stand)') + '</div></div></div>';
   if (!f.length) return kach + '<div class="box leer" style="margin-top:6px">Noch keine Fahrten im gewählten Zeitraum.</div>';
   let i = f.findIndex(x => dbAuswahl && x.basis + "|" + x.tag + "|" + (x.abfahrt || "") === dbAuswahl);
   if (i < 0) i = 0;
