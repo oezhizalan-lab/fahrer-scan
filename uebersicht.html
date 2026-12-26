@@ -130,7 +130,7 @@ body.dunkel{--k:#111a2e;--r0:#1e293b;--sub:#94a3b8;--str:#1e293b}
 </div>
 
 <header id="kopf" class="kopf" style="display:none">
-  <div class="logo"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3M8 12h8"></path></svg></i><b>ScanDrive</b><span>Clausen Autoteile · Büro</span></div>
+  <div class="logo" role="button" tabindex="0" title="Zum Dashboard" style="cursor:pointer" onclick="zumDashboard()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();zumDashboard()}"><i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3M8 12h8"></path></svg></i><b>ScanDrive</b><span>Clausen Autoteile · Büro</span></div>
   <div class="tabs" role="tablist">
     <button class="tab an" data-t="dashboard" onclick="tab('dashboard')">Dashboard</button>
     <button class="tab" data-t="karte" onclick="tab('karte')">Karte</button>
@@ -709,6 +709,7 @@ function kacheln(){
 }
 
 const TITEL = { dashboard:"Dashboard", leitstand:"Leitstand", karte:"Karte", touren:"Touren", lieferscheine:"Lieferscheine", fahrzeuge:"Fahrzeuge & km", probleme:"Probleme", kunden:"Kunden – zuletzt beliefert", auffaellig:"Auffällige Zeiten", alle:"Alle Scans", kundenliste:"Kundenliste" };
+function zumDashboard(){ if ($("karte-bg") && typeof karteZu === "function") karteZu(); window.scrollTo(0, 0); tab("dashboard"); }
 function tab(t){
   if (aktTab === "karte" && t === "karte" && ktMap) { ktSicht = { c: ktMap.getCenter(), z: ktMap.getZoom() }; }
   if (ktMap) { ktMap.remove(); ktMap = null; }
