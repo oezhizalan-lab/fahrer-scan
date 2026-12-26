@@ -518,7 +518,7 @@ function dashboardTab(){
     letzterTag = g.tag;
     return kopf + '<button class="db-tour" style="--r:' + (an ? fb : 'var(--r0)') + ';' + (an ? 'box-shadow:0 0 0 1px ' + fb : '') + '" onclick="dbWaehle(' + n + ')">' +
       '<span style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%"><span class="ld-tour"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + fb + ';margin-right:8px;vertical-align:2px"></span>' + esc(g.tour || "–") +
-      ' <span style="font-family:Inter,sans-serif;font-size:14px;font-weight:600;color:var(--sub)">' + (abfs.length ? '· ' + esc(abfs.join(" · ")) + ' Uhr' : '') + (mehrereTage || heuteDrin ? '' : ' · ' + esc(tagFmt(g.tag + "T12:00:00"))) + '</span></span>' +
+      ' <span style="font-family:Inter,sans-serif;font-size:14px;font-weight:600;color:var(--sub)">' + (abfs.length ? '· ' + esc(abfs.join(" · ")) + ' Uhr' : fx.length > 1 ? '· ' + fx.length + ' Fahrten' : '') + (mehrereTage || heuteDrin ? '' : ' · ' + esc(tagFmt(g.tag + "T12:00:00"))) + '</span></span>' +
       '<span style="font-size:13px;color:var(--sub);white-space:nowrap">' + erl + ' / ' + st + ' Stopps</span></span>' +
       '<span style="font-size:14px;color:var(--sub)">' + esc(leute) + (autos ? ' · ' + esc(autos) : '') + '</span>' +
       '<span class="ld-bar" style="display:block;height:6px;width:100%"><span style="display:block;height:100%;width:' + p + '%;background:' + fb + '"></span></span></button>';
@@ -526,7 +526,7 @@ function dashboardTab(){
   // Abfahrten der gewählten Tour als Knöpfe
   const knoepfe = gAkt && gAkt.fahrten.length > 1 ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">' + gAkt.fahrten.map(k => {
     const x = f[k], an = k === i, fb = farbe(x.tour);
-    return '<button class="btn" style="' + (an ? 'background:' + fb + ' !important;border-color:' + fb + ' !important;color:#fff !important' : '') + '" onclick="dbWaehleFahrt(' + k + ')">' + (x.abfahrt ? esc(parseInt(x.abfahrt, 10)) + '-Uhr-Tour' : 'ohne Abfahrt') + ' · ' + esc(fn(x.fahrer)) + ' <span style="opacity:.75">(' + x.info.erledigt + '/' + x.info.stopps + ')</span></button>';
+    return '<button class="btn" style="' + (an ? 'background:' + fb + ' !important;border-color:' + fb + ' !important;color:#fff !important' : '') + '" onclick="dbWaehleFahrt(' + k + ')">' + (x.abfahrt ? esc(parseInt(x.abfahrt, 10)) + '-Uhr-Tour' : 'Fahrt ab ' + esc(zeitFmt(x.beladen || x.tag))) + ' · ' + esc(fn(x.fahrer)) + ' <span style="opacity:.75">(' + x.info.erledigt + '/' + x.info.stopps + ')</span></button>';
   }).join("") + '</div>' : '';
   return kach + '<div class="db-grid" style="margin-top:6px"><section class="db-touren" aria-label="Touren"><div class="hinweis" style="text-transform:uppercase;letter-spacing:.6px;font-weight:700;font-size:13px">Touren · antippen</div>' + liste + '</section>' + dbDetail(f[i], i, knoepfe) + '</div>' +
     (heuteDrin ? '<p class="hinweis">Aktualisiert sich jede Minute von selbst. Stand ' + esc(zeitFmt(new Date().toISOString())) + ' Uhr.</p>' : '');
@@ -562,7 +562,7 @@ function dbDetail(x, i, knoepfe){
     H('<span class="pill ' + chip[l.status] + '">' + esc(l.status) + '</span>' + (l.grund ? ' <span class="hinweis" style="font-size:12px">' + esc(l.grund) + '</span>' : ''))]);
   return '<section class="db-detail" aria-label="Tour im Detail">' +
     '<div style="display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:flex-start"><div>' +
-    '<div class="ld-tour" style="font-size:25px"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:' + fb + ';margin-right:10px;vertical-align:3px"></span>' + esc(x.tour || "–") + (x.abfahrt ? ' · ' + esc(parseInt(x.abfahrt, 10)) + '-Uhr-Tour' : '') + (lokalTag(x.tag) !== lokalTag(new Date().toISOString()) ? ' <span style="font-family:Inter,sans-serif;font-size:15px;font-weight:600;color:var(--sub)">· ' + esc(tagFmt(x.tag)) + '</span>' : '') + '</div>' +
+    '<div class="ld-tour" style="font-size:25px"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:' + fb + ';margin-right:10px;vertical-align:3px"></span>' + esc(x.tour || "–") + (x.abfahrt ? ' · ' + esc(parseInt(x.abfahrt, 10)) + '-Uhr-Tour' : ' <span style="font-family:Inter,sans-serif;font-size:15px;font-weight:600;color:var(--sub)">· Fahrt ab ' + esc(zeitFmt(x.beladen || x.tag)) + ' (ohne Abfahrtszeit)</span>') + (lokalTag(x.tag) !== lokalTag(new Date().toISOString()) ? ' <span style="font-family:Inter,sans-serif;font-size:15px;font-weight:600;color:var(--sub)">· ' + esc(tagFmt(x.tag)) + '</span>' : '') + '</div>' +
     '<div style="font-size:15px;color:var(--sub);margin-top:4px">Gefahren von <b style="color:inherit">' + esc(fn(x.fahrer)) + '</b>' + (x.fahrzeug ? ' · ' + esc(x.fahrzeug) : '') + (km != null ? ' · km-Stand ' + Number(km).toLocaleString("de-DE") : '') + ' · letzter Scan ' + esc(relZeit(fi.letzter)) + '</div></div>' +
     '<button class="btn" onclick="karteOeffnen(' + i + ')">Auf Karte zeigen</button></div>' +
     (knoepfe || '') +
