@@ -910,6 +910,8 @@ async function artikelHolen(beleg, ausListe){
     if (d === null && n <= 20 && L.ls[beleg]) {
       if (n === 1) toast("Artikel für LS " + beleg + " kommen gleich …" + (L.ls[beleg] && brauchtQr(L.ls[beleg].kd) ? "\n⚠ " + QR_TEXT + "\nQR-Aufkleber aus dem Stapel mitnehmen." : ""), L.ls[beleg] && brauchtQr(L.ls[beleg].kd) ? 4500 : 1800);
       setTimeout(() => { if (L.letzterLs === beleg && scanModus === "beladen" && !aktArt) artikelHolen(beleg, false); }, 3000);
+    } else if (d === null && n === 21 && L.letzterLs === beleg) {
+      vib([200,100,200]); toast("Für LS " + beleg + " kamen keine Artikel. Läuft das Leseprogramm im Büro? Bitte im Büro melden – packen geht trotzdem weiter.", 6000);
     }
     return;
   }

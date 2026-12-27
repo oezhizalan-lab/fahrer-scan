@@ -216,6 +216,7 @@ async function laden(leise){
     const [s, l, f, ci, fz] = await Promise.all([fsaApi.bueroScans(A.token, von, bis), fsaApi.bueroLetzteLieferung(A.token), fsaApi.bueroFahrer(A.token),
       fsaApi.bueroCheckins(A.token).catch(() => []), fsaApi.bueroFahrzeuge(A.token).catch(() => [])]);
     try { gegen = await fsaApi.bueroGegenpruefung(A.token, von, bis); } catch (e) { gegen = null; }
+    try { leserStatus = (await fsaApi.bueroLeserStatus(A.token)) || {}; } catch (e) { /* alter Stand bleibt */ }
     gegenZahl();
     try { lsPos = {}; ((await fsaApi.bueroLsPositionen(A.token, von, bis)) || []).forEach(x => { lsPos[String(x.beleg_norm || x.belegnummer || "").replace(/\D/g, "")] = x; }); } catch (e) { lsPos = {}; }
     checkins = ci || []; fahrzeugListe = fz || [];
@@ -584,7 +585,7 @@ function dashboardTab(){
     '<div class="kachel"><div class="zahl">' + lsZu + '</div><div class="was">LS zugestellt' + (nurHeute ? ' heute' : '') + '</div></div>' +
     '<div class="kachel"><div class="zahl">' + unterwegs.length + '</div><div class="was">' + (unterwegs.length === 1 ? 'Auto' : 'Autos') + ' unterwegs' + (abf ? ' · ' + esc(abf) : '') + '</div></div>' +
     '<div class="kachel"><div class="zahl">' + (nurHeute ? kmG.toLocaleString("de-DE") : tachoImZeitraum().summe.toLocaleString("de-DE")) + ' km</div><div class="was">' + (nurHeute ? 'gestern gefahren (km-Stand)' : 'gefahren im Zeitraum (km-Stand)') + '</div></div></div>';
-  kach = gegenBanner() + wartungBanner() + kach;
+  kach = leserBanner() + gegenBanner() + wartungBanner() + kach;
   if (!f.length) return kach + '<div class="box leer" style="margin-top:6px">Noch keine Fahrten im gewählten Zeitraum.</div>';
   let i = f.findIndex(x => dbAuswahl && x.basis + "|" + x.tag + "|" + (x.abfahrt || "") === dbAuswahl);
   if (i < 0) i = 0;
@@ -1116,6 +1117,22 @@ function aufkleberOeffnen(){
 
 // ---------- Leseprogramm (liest die Abisco-LS auf dem Büro-PC) ----------
 let leserStatus = null, leserNeu = "";
+// Warnung, wenn das Leseprogramm auf dem Büro-PC nicht läuft (meldet sich normal alle 5 Minuten) oder einen Fehler meldet
+function leserProblem(){
+  const st = leserStatus;
+  if (!st || st.fehler || !st.eingerichtet) return null;
+  const alt = st.zuletzt ? (Date.now() - new Date(st.zuletzt)) / 60000 : null;
+  if (alt == null) return { rot:true, text:"Das Leseprogramm hat sich noch nie gemeldet." };
+  if (alt > 12) return { rot:true, text:"Das Leseprogramm meldet sich seit " + (alt < 120 ? Math.round(alt) + " Minuten" : alt < 2880 ? Math.round(alt / 60) + " Stunden" : Math.round(alt / 1440) + " Tagen") + " nicht (zuletzt " + vollFmt(st.zuletzt) + "). Ist der Büro-PC an?" };
+  const m = String(st.meldung || "");
+  if (m && !/^(ok|gestartet|eingerichtet)/i.test(m)) return { rot:false, text:"Das Leseprogramm meldet einen Fehler: " + m };
+  return null;
+}
+function leserBanner(){
+  const p = leserProblem(); if (!p) return "";
+  return '<button class="box" onclick="tab(\'kundenliste\')" style="width:100%;text-align:left;cursor:pointer;padding:12px 16px;margin-bottom:12px;border:1px solid ' + (p.rot ? '#ef4444' : '#f59e0b') + ';background:' + (p.rot ? 'rgba(239,68,68,.12)' : 'rgba(245,158,11,.12)') + ';color:inherit;font:inherit">' +
+    '🖥 <b>Leseprogramm:</b> ' + esc(p.text) + ' Ohne Leser sehen die Packer keine Artikel. <span style="opacity:.8">› ansehen</span></button>';
+}
 function leserBox(){
   if (leserStatus === null) { leserStatus = undefined; fsaApi.bueroLeserStatus(A.token).then(x => { leserStatus = x || {}; if (aktTab === "kundenliste") tab("kundenliste"); }).catch(() => { leserStatus = { fehler: true }; if (aktTab === "kundenliste") tab("kundenliste"); }); }
   const st = leserStatus || {};
