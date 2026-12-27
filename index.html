@@ -674,6 +674,22 @@ function routeHinweis(){
   return true;
 }
 
+// Gegenprüfung beim Losfahren: gedruckte LS dieser Tour + Abfahrt, die noch niemand gepackt hat
+async function fertigMitPacken(){
+  if (istPacker() || !fsaApi.offeneLs || !navigator.onLine) return zeigeHome();
+  let liste = [];
+  try {
+    liste = await Promise.race([fsaApi.offeneLs(S.id, S.pin), new Promise((_, n) => setTimeout(() => n(new Error("Zeit")), 4000))]) || [];
+  } catch (e) { return zeigeHome(); }
+  const ab = L && L.abfahrt ? parseInt(L.abfahrt, 10) : null;
+  const meine = liste.filter(x => tourKey(x.tour) === tourKey(S.tour) && (!ab || !x.abfahrt || parseInt(x.abfahrt, 10) === ab) && !(L.ls || {})[String(x.belegnummer).replace(/\D/g, "")] && !(L.ls || {})[x.belegnummer]);
+  if (!meine.length) return zeigeHome();
+  vib([200,100,200]);
+  const text = "Achtung: Für " + S.tour + (ab ? " · " + ab + " Uhr" : "") + " " + (meine.length === 1 ? "ist noch 1 LS" : "sind noch " + meine.length + " LS") + " gedruckt, aber nicht gepackt:\n" +
+    meine.slice(0, 8).map(x => "• " + x.belegnummer + " " + (x.kunde || ("Kd " + (x.kundennummer || "?")))).join("\n") + (meine.length > 8 ? "\n…" : "") + "\n\nTrotzdem fertig?";
+  if (await frage(text, "Trotzdem fertig", "Zurück zum Packen")) zeigeHome();
+}
+
 // ---------- Lager / Verkauf: nur packen ----------
 async function packerHome(){
   if (L && !L.packer) save("fsa_ladung_fahrer", L);   // Ladung eines Fahrers auf diesem Handy aufheben
@@ -707,7 +723,7 @@ function scannerSeite(modus){
     $("sc-titel").textContent = "Lieferscheine packen";
     $("sc-info").textContent = offeneLs().length + " LS im Auto. Einfach nacheinander scannen.";
     $("btn-sc-zweit").textContent = "Fertig mit Packen";
-    $("btn-sc-zweit").onclick = zeigeHome;
+    $("btn-sc-zweit").onclick = fertigMitPacken;
     if (istPacker()) {
       $("sc-schritt").textContent = "Zugang " + S.name;
       $("sc-info").textContent = packerInfo();

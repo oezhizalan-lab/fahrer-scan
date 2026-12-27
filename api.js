@@ -118,6 +118,15 @@
       return rpc("scans_speichern", { p_id: id, p_pin: pin, p_scans: scans });
     },
 
+    // Heute gedruckte Tour-LS, die noch niemand gepackt hat (Gegenprüfung beim Losfahren)
+    async offeneLs(id, pin) {
+      if (DEMO) {
+        const sc = demoDb().scans.filter(x => x.art === "beladen").map(x => String(x.belegnummer).replace(/\D/g, ""));
+        return Object.values(demoLs()).filter(l => l.tour && !/abhol/i.test(l.tour) && sc.indexOf(String(l.belegnummer).replace(/\D/g, "")) < 0);
+      }
+      return rpc("offene_ls", { p_id: id, p_pin: pin });
+    },
+
     // Artikel eines Lieferscheins (vom Leseprogramm eingelesen); null = noch nicht da
     async lsPositionen(id, pin, beleg) {
       if (DEMO) {
@@ -256,6 +265,17 @@
       if (DEMO) return Object.values(demoLs()).map(l => Object.assign({ beleg_norm: String(l.belegnummer).replace(/\D/g, "") }, l));
       try { return await rpc("buero_ls_positionen", { p_von: vonIso, p_bis: bisIso }, token); }
       catch (e) { return []; }   // vor dem Einspielen der Datenbank-Erweiterung
+    },
+    async bueroGegenpruefung(token, vonIso, bisIso) {
+      if (DEMO) {
+        const sc = demoDb().scans.filter(x => x.art === "beladen");
+        return Object.values(demoLs()).filter(l => l.tour && !/abhol/i.test(l.tour)).map(l => {
+          const b = String(l.belegnummer).replace(/\D/g, ""), p = sc.filter(x => String(x.belegnummer).replace(/\D/g, "") === b).sort((x, y) => x.zeit < y.zeit ? -1 : 1)[0];
+          return Object.assign({ beleg_norm: b, lieferdatum: new Date().toISOString().slice(0, 10), eingelesen: new Date().toISOString() }, l, p ? { gepackt_von: p.fahrer_id, gepackt_um: p.zeit } : {});
+        });
+      }
+      try { return await rpc("buero_gegenpruefung", { p_von: vonIso, p_bis: bisIso }, token); }
+      catch (e) { return null; }   // vor dem Einspielen der Gegenprüfung
     },
     async bueroLeserStatus(token) {
       if (DEMO) { try { return JSON.parse(localStorage.getItem("fsa_demo_leser")) || { eingerichtet: false }; } catch (e) { return { eingerichtet: false }; } }
