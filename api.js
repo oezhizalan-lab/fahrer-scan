@@ -36,6 +36,8 @@
     catch (e) { return []; }
   }
 
+  function demoLs() { try { return JSON.parse(localStorage.getItem("fsa_demo_ls")) || {}; } catch (e) { return {}; } }
+  function normNr(t) { return String(t || "").toUpperCase().replace(/[^0-9A-Z]/g, ""); }
   function demoDb() {
     try { return JSON.parse(localStorage.getItem(DEMO_KEY)) || { scans: [] }; }
     catch (e) { return { scans: [] }; }
@@ -113,6 +115,19 @@
         return n;
       }
       return rpc("scans_speichern", { p_id: id, p_pin: pin, p_scans: scans });
+    },
+
+    // Artikel eines Lieferscheins (vom Leseprogramm eingelesen); null = noch nicht da
+    async lsPositionen(id, pin, beleg) {
+      if (DEMO) {
+        if (demoEintrag(id).pw !== pin) throw new Error("PIN falsch");
+        const ls = demoLs()[String(beleg).replace(/\D/g, "")];
+        if (!ls) return null;
+        const gel = demoDb().scans.filter(s => s.art === "ean_lernen");
+        return Object.assign({}, ls, { positionen: ls.positionen.map(p => Object.assign({}, p, {
+          eans: Array.from(new Set((p.eans || []).concat(gel.filter(g => (g.artikel || "").split("|")[1] && normNr((g.artikel || "").split("|")[1]) === p.nummer_norm).map(g => g.ean)))) })) });
+      }
+      return rpc("ls_positionen", { p_id: id, p_pin: pin, p_beleg: String(beleg) });
     },
 
     async kundenListe(id, pin) {
@@ -233,6 +248,20 @@
         return Object.values(m);
       }
       return rest("letzte_lieferung?select=*&order=zeit.desc&limit=5000", token);
+    },
+
+    async bueroLsPositionen(token, vonIso, bisIso) {
+      if (DEMO) return Object.values(demoLs()).map(l => Object.assign({ beleg_norm: String(l.belegnummer).replace(/\D/g, "") }, l));
+      try { return await rpc("buero_ls_positionen", { p_von: vonIso, p_bis: bisIso }, token); }
+      catch (e) { return []; }   // vor dem Einspielen der Datenbank-Erweiterung
+    },
+    async bueroLeserStatus(token) {
+      if (DEMO) { try { return JSON.parse(localStorage.getItem("fsa_demo_leser")) || { eingerichtet: false }; } catch (e) { return { eingerichtet: false }; } }
+      return rpc("buero_leser_status", {}, token);
+    },
+    async bueroLeserSchluessel(token) {
+      if (DEMO) { const k = "sdl_demo" + Math.random().toString(16).slice(2); localStorage.setItem("fsa_demo_leser", JSON.stringify({ eingerichtet: true, erzeugt: new Date().toISOString() })); return k; }
+      return rpc("leser_schluessel_neu", {}, token);
     },
 
     async bueroFahrer(token) {

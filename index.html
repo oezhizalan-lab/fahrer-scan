@@ -71,6 +71,17 @@ label{font-size:15px;color:#374151;font-weight:600}
 .dlg p{margin:0;font-size:18px;white-space:pre-line}
 .foto{display:none}
 .demo{background:#ede9fe;color:#4c1d95;text-align:center;font-size:13px;padding:6px}
+.art-box{display:none;flex-direction:column;gap:8px}
+.art-pos{display:flex;gap:12px;align-items:center;background:#1f2937;border:2px solid #374151;border-radius:14px;padding:12px;color:#f9fafb;text-align:left;width:100%;font:inherit;cursor:pointer}
+.art-pos.voll{border-color:#16a34a;background:#052e16}
+.art-pos.grund{border-color:#16a34a;border-style:dashed;background:#0b2416}
+.art-pos .nr{flex:none;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;background:#374151}
+.art-pos.voll .nr{background:#16a34a}
+.art-pos.grund .nr{background:transparent;border:2px solid #16a34a;color:#4ade80}
+.art-pos b{font-size:17px;display:block}
+.art-pos small{display:block;color:#d1d5db;font-size:14px;margin-top:2px}
+.art-kopf{display:flex;justify-content:space-between;align-items:center;gap:8px;color:#e5e7eb;font-size:15px}
+.wahl-knopf{min-height:52px;font-size:17px;text-align:left;justify-content:flex-start;padding:0 16px}
 .ende-ls{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
 .gruende{display:flex;flex-wrap:wrap;gap:8px}
 .gruende button{min-height:44px;border-radius:10px;border:2px solid #d1d5db;background:#fff;font-size:15px;font-weight:600;padding:0 12px}
@@ -198,6 +209,7 @@ label{font-size:15px;color:#374151;font-weight:600}
     </div>
     <div id="reader"></div>
     <div id="sc-info" style="font-size:15px;color:#d1d5db;text-align:center"></div>
+    <div id="art-box" class="art-box" aria-live="polite"></div>
     <label id="foto-btn" class="btn foto" style="background:#f9fafb;color:#111827;align-items:center;justify-content:center">
       Foto vom QR-Code machen
       <input id="foto-input" type="file" accept="image/*" capture="environment" style="display:none" onchange="fotoGewaehlt(this)">
@@ -275,6 +287,10 @@ label{font-size:15px;color:#374151;font-weight:600}
 </section>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="wahl-bg" class="dlg-bg" style="z-index:21"><div class="dlg" role="dialog" aria-modal="true" style="max-height:88vh;overflow:auto">
+  <p id="wahl-text" style="white-space:pre-line;margin:0;font-size:17px"></p>
+  <div id="wahl-liste" style="display:flex;flex-direction:column;gap:8px"></div>
+</div></div>
 <div id="dlg-bg" class="dlg-bg"><div class="dlg" role="dialog" aria-modal="true">
   <p id="dlg-text"></p>
   <input id="dlg-input" class="feld" style="display:none;font-size:18px" aria-label="Eingabe">
@@ -408,10 +424,25 @@ async function senden(){
   } catch (e) {
     Q.forEach(s => { if (s.fahrer_id === S.id) s.offline = true; }); save("fsa_queue", Q);
     if (/PIN/.test(e.message)) { toast("Dein Code wurde geändert. Bitte neu anmelden.", 4000); e_pin = true; }
+    else if (e.status === 400) { await einzelnSenden(); }   // Datenfehler: eine kaputte Zeile darf nicht alles blockieren
   }
   sendetGerade = false; syncAnzeige();
   if (Q.length && navigator.onLine) setTimeout(senden, 20000);
   if (e_pin) { S = null; localStorage.removeItem("fsa_session"); zeigeLogin(); }
+}
+// Einzeln senden; eine Zeile, die dreimal mit Datenfehler abgelehnt wird, kommt in "fsa_queue_fehler" (zur Kontrolle) statt die Warteschlange zu blockieren
+async function einzelnSenden(){
+  const meine = Q.filter(s => s.fahrer_id === S.id).slice(0, 50);
+  for (const s of meine) {
+    const k = Object.assign({}, s); delete k.fahrer_id; delete k.fehl;
+    try { await fsaApi.scansSpeichern(S.id, S.pin, [k]); Q = Q.filter(x => x.client_id !== s.client_id); }
+    catch (e) {
+      if (e.status !== 400) break;
+      s.fehl = (s.fehl || 0) + 1;
+      if (s.fehl >= 3) { const f = load("fsa_queue_fehler", []); f.push(Object.assign({ fehler: e.message }, s)); save("fsa_queue_fehler", f.slice(-100)); Q = Q.filter(x => x.client_id !== s.client_id); }
+    }
+  }
+  save("fsa_queue", Q);
 }
 function syncAnzeige(){
   const n = S ? Q.filter(s => s.fahrer_id === S.id).length : 0;
@@ -643,6 +674,7 @@ function scanKopf(){
 }
 function scannerSeite(modus){
   scanModus = modus;
+  if (modus !== "artikel") { aktArt = null; $("art-box").style.display = "none"; $("sc-info").style.display = ""; }
   $("manuell").style.display = "none";
   scanKopf();
   $("sc-kunde").style.display = aktKunde && modus==="ls" ? "block" : "none";
@@ -736,10 +768,11 @@ async function licht(){
 function scanZurueck(){ aktKunde = scanModus==="ls" ? aktKunde : null; zeigeHome(); }
 
 function gescannt(text){
-  if ($("dlg-bg").style.display === "flex") return;   // erst die Rückfrage beantworten
+  if ($("dlg-bg").style.display === "flex" || $("wahl-bg").style.display === "flex") return;   // erst die Rückfrage beantworten
   const jetzt = Date.now();
-  if (text === letzterCode && jetzt - letzteZeit < 2500) return;   // gleicher Code doppelt erkannt
+  if (text === letzterCode && jetzt - letzteZeit < 2500) { if (scanModus === "artikel") letzteZeit = jetzt; return; }   // gleicher Code doppelt erkannt (Karton bleibt im Bild: zählt nur einmal)
   letzterCode = text; letzteZeit = jetzt;
+  if (scanModus === "artikel") { artikelCode(text); return; }
   const c = lesen(text);
   if (!c) { vib([80,60,80]); toast("Unbekannter Code"); return; }
   if (scanModus === "beladen") { einladen(c); return; }
@@ -785,6 +818,159 @@ async function einladen(c){
   else if (c.unbekannt) toast("Gepackt. Kd-Nr. " + c.kd + " fehlt in der Kundenliste – bitte im Büro melden.", 3000);
   else toast("✓ " + c.name + " gepackt", 1500);
   $("sc-info").textContent = offeneLs().length + " LS im Auto. Einfach nacheinander scannen.";
+  artikelHolen(c.beleg, false);
+}
+
+// ---------- Artikel prüfen (Positionen aus dem Abisco-LS, eingelesen vom Leseprogramm) ----------
+let aktArt = null;
+const GRUENDE = ["Fehlbestand", "Leerer Inhalt", "Altteil", "Sonstiges"];
+function artZustand(beleg){ L.art = L.art || {}; return L.art[beleg] || (L.art[beleg] = { gez:{}, grund:{} }); }
+function posFertig(a, p){ return (a.gez[p.pos] || 0) >= Number(p.menge || 1) || !!a.grund[p.pos]; }
+function artOffen(beleg){ const a = L.art && L.art[beleg]; if (!a || !a.daten) return null; return a.daten.positionen.filter(p => !posFertig(a, p)); }
+function mengeText(m){ m = Number(m == null || m === "" ? 1 : m); if (isNaN(m)) m = 0; return (Math.round(m * 100) / 100).toString().replace(".", ","); }
+async function artikelHolen(beleg, ausListe){
+  if (!fsaApi.lsPositionen || !S) return;
+  const a0 = L.art && L.art[beleg];
+  let d = a0 && a0.daten;
+  if (!d) {
+    try { d = await fsaApi.lsPositionen(S.id, S.pin, beleg); }
+    catch (e) { if (ausListe) toast("Artikel konnten nicht geladen werden (kein Netz?)."); return; }
+  }
+  if (!d || !d.positionen || !d.positionen.length) { if (ausListe) toast("Für LS " + beleg + " sind noch keine Artikel da."); return; }
+  if (!L.ls[beleg]) return;
+  const a = artZustand(beleg); a.daten = d; save("fsa_ladung", L);
+  if (ausListe) { await scannerNeu("beladen"); artikelOeffnen(beleg); return; }
+  // nur öffnen, wenn der Fahrer noch beim Packen ist und keine andere Prüfung offen ist
+  if (scanModus === "beladen" && $("s-scan").classList.contains("on") && !aktArt) artikelOeffnen(beleg);
+}
+function artikelOeffnen(beleg){
+  const a = L.art && L.art[beleg]; if (!a || !a.daten) return;
+  aktArt = beleg; scanModus = "artikel";
+  const l = L.ls[beleg] || {};
+  $("sc-schritt").textContent = "LS " + beleg + (l.name ? " · " + l.name : "");
+  $("sc-titel").textContent = "Artikel prüfen";
+  $("sc-info").style.display = "none";
+  $("btn-sc-zweit").textContent = "Fertig mit diesem LS";
+  $("btn-sc-zweit").onclick = artikelFertig;
+  artikelZeichnen();
+}
+function artikelZeichnen(){
+  const a = L.art && L.art[aktArt]; if (!a || !a.daten) return;
+  const pos = a.daten.positionen.slice().sort((x, y) => (x.lagerort || "~").localeCompare(y.lagerort || "~", "de", { numeric:true }) || x.pos - y.pos);
+  const fertig = pos.filter(p => posFertig(a, p)).length;
+  $("art-box").innerHTML = '<div class="art-kopf"><span>Kartons scannen – jeder Scan zählt 1</span><b>' + fertig + ' / ' + pos.length + ' ✓</b></div>' +
+    pos.map(p => {
+      const g = a.gez[p.pos] || 0, m = Number(p.menge || 1), gr = a.grund[p.pos];
+      const voll = g >= m, kl = voll ? "voll" : gr ? "grund" : "";
+      const zeichen = voll ? "✓" : gr ? "(✓)" : mengeText(g) + "/" + mengeText(m);
+      return '<button class="art-pos ' + kl + '" onclick="positionMenue(' + p.pos + ')"><span class="nr">' + esc(zeichen) + '</span><span style="flex:1;min-width:0">' +
+        '<b>' + esc(mengeText(m)) + '× ' + esc(p.bezeichnung || p.nummer) + '</b>' +
+        '<small>' + esc([p.hersteller, p.nummer].filter(Boolean).join(" · ")) + (p.lagerort ? ' · Lager ' + esc(p.lagerort) : '') + '</small>' +
+        (gr && !voll ? '<small style="color:#86efac">' + esc(gr) + '</small>' : '') + (!(p.eans || []).length && !voll && !gr ? '<small style="color:#9ca3af">ohne EAN – antippen zum Abhaken</small>' : '') +
+        '</span></button>';
+    }).join("");
+  $("art-box").style.display = "flex";
+}
+function eanGleich(a, b){ return String(a).replace(/^0+/, "") === String(b).replace(/^0+/, ""); }
+async function artikelCode(text){
+  const t = String(text || "").trim();
+  const c = lesen(t);
+  if (c && c.typ === "LS") {
+    if (c.beleg === aktArt) { toast("Das ist der LS, den du gerade prüfst."); return; }
+    const offen = artOffen(aktArt) || [];
+    if (offen.length && !(await frage("LS " + aktArt + ": noch " + offen.length + " Position(en) offen.\nTrotzdem den nächsten LS packen?", "Ja, nächster LS", "Zurück"))) return;
+    await artikelVerlassen(); einladen(c); return;
+  }
+  if (!/^\d{8,14}$/.test(t)) { vib([80,60,80]); toast("Unbekannter Code"); return; }
+  const a = L.art[aktArt], liste = a.daten.positionen;
+  const passend = liste.filter(p => (p.eans || []).some(e => eanGleich(e, t)));
+  if (passend.length) { artikelZaehlen(passend.find(p => (a.gez[p.pos] || 0) < Number(p.menge || 1)) || passend[0], t, false); return; }
+  // unbekannte EAN: Fahrer ordnet einmal zu, ab dann kennt ScanDrive sie
+  vib([200,100,200]);
+  const offen = liste.filter(p => !posFertig(a, p));
+  const opt = offen.map(p => mengeText(p.menge) + "× " + (p.bezeichnung || p.nummer) + " · " + [p.hersteller, p.nummer].filter(Boolean).join(" "));
+  opt.push("Gehört nicht zu diesem LS");
+  const w = await waehle("Unbekannter Artikel (EAN " + t + ").\nZu welcher Position gehört er?", opt);
+  if (w == null) return;
+  if (w === offen.length) {
+    merke({ art:"artikel", ergebnis:"falsch", ean:t, belegnummer:aktArt, kundennummer:(L.ls[aktArt] || {}).kd });
+    vib([300,120,300]); toast("Falscher Artikel – nicht einpacken!", 3000); return;
+  }
+  const p = offen[w];
+  p.eans = (p.eans || []).concat([t]); save("fsa_ladung", L);
+  merke({ art:"ean_lernen", ean:t, position:p.pos, belegnummer:aktArt, artikel:(p.hersteller || "") + "|" + (p.nummer_norm || p.nummer || "") });
+  artikelZaehlen(p, t, false);
+}
+function artikelZaehlen(p, ean, manuell, menge){
+  const a = L.art[aktArt], m = Number(p.menge || 1), g = a.gez[p.pos] || 0;
+  if (!manuell && g >= m) { vib([80,60,80]); toast("Schon vollständig: " + (p.bezeichnung || p.nummer) + " (" + mengeText(m) + "×). Zu viel eingepackt?", 3000); return; }
+  const plus = menge != null ? menge : 1;
+  a.gez[p.pos] = Math.round((g + plus) * 1000) / 1000;
+  if (a.grund[p.pos] && a.gez[p.pos] >= m) delete a.grund[p.pos];
+  save("fsa_ladung", L);
+  merke({ art:"artikel", ergebnis:"ok", ean:ean || null, position:p.pos, menge:plus, manuell:!!manuell, belegnummer:aktArt,
+          kundennummer:(L.ls[aktArt] || {}).kd, artikel:(p.hersteller || "") + "|" + (p.nummer || "") });
+  vib(60);
+  artikelZeichnen();
+  const offen = artOffen(aktArt) || [];
+  if (!offen.length) { vib([100,60,100]); toast("✓ Alle Artikel für LS " + aktArt + " vollständig", 2000); setTimeout(() => { if (scanModus === "artikel" && !(artOffen(aktArt) || []).length) artikelVerlassen(); }, 1400); }
+  else toast("✓ " + mengeText(a.gez[p.pos]) + "/" + mengeText(m) + " " + (p.bezeichnung || p.nummer), 1200);
+}
+async function positionMenue(pos){
+  const a = L.art[aktArt], p = a.daten.positionen.find(x => x.pos === pos); if (!p) return;
+  const m = Number(p.menge || 1), g = a.gez[p.pos] || 0;
+  const opt = ["Von Hand abhaken (alles da)", "Menge eintippen"].concat(GRUENDE.map(x => "Fehlt: " + x));
+  if (g || a.grund[p.pos]) opt.push("Zurücksetzen");
+  const w = await waehle(mengeText(m) + "× " + (p.bezeichnung || p.nummer) + "\n" + [p.hersteller, p.nummer].filter(Boolean).join(" · ") + "\nGescannt: " + mengeText(g) + " von " + mengeText(m), opt);
+  if (w == null) return;
+  if (w === 0) { if (g < m) artikelZaehlen(p, null, true, Math.round((m - g) * 1000) / 1000); return; }
+  if (w === 1) {
+    const e = await frage("Wie viele sind eingepackt? (von " + mengeText(m) + ")", "Übernehmen", "Abbrechen", true);
+    if (e == null) return;
+    const n = Number(String(e).replace(",", "."));
+    if (!(n >= 0) || n > m * 10) { toast("Bitte eine Zahl eintippen."); return; }
+    artikelZaehlen(p, null, true, Math.round((n - g) * 1000) / 1000); return;
+  }
+  if (w >= 2 && w < 2 + GRUENDE.length) { await grundSetzen([p], GRUENDE[w - 2]); return; }
+  // Zurücksetzen
+  if (g) merke({ art:"artikel", ergebnis:"ok", position:p.pos, menge:-g, manuell:true, belegnummer:aktArt, grund:"zurückgesetzt", artikel:(p.hersteller || "") + "|" + (p.nummer || "") });
+  if (a.grund[p.pos]) merke({ art:"artikel_grund", position:p.pos, belegnummer:aktArt, grund:"" });
+  a.gez[p.pos] = 0; delete a.grund[p.pos]; save("fsa_ladung", L); artikelZeichnen();
+}
+async function grundSetzen(liste, grund){
+  let text = "";
+  if (grund === "Sonstiges") { text = await frage("Was ist los? (kurz)", "Übernehmen", "Abbrechen", true); if (text == null) return; }
+  const a = L.art[aktArt];
+  liste.forEach(p => {
+    a.grund[p.pos] = grund + (text ? ": " + text : "");
+    merke({ art:"artikel_grund", position:p.pos, belegnummer:aktArt, kundennummer:(L.ls[aktArt] || {}).kd, grund:grund, grund_text:text || null,
+            menge:Math.max(0, Number(p.menge || 1) - (a.gez[p.pos] || 0)), artikel:(p.hersteller || "") + "|" + (p.nummer || "") });
+  });
+  save("fsa_ladung", L); artikelZeichnen();
+  toast("Bitte mit dem Lager klären.", 2500);
+}
+async function artikelFertig(){
+  const offen = artOffen(aktArt) || [];
+  if (offen.length) {
+    vib([200,100,200]);
+    const w = await waehle("Noch " + offen.length + " Position(en) offen:\n" + offen.map(p => "• " + mengeText(Number(p.menge || 1) - (L.art[aktArt].gez[p.pos] || 0)) + "× " + (p.bezeichnung || p.nummer)).join("\n") +
+      "\n\nWarum fehlt das? (gilt für alle offenen)", GRUENDE.concat(["Zurück, weiter scannen"]));
+    if (w == null || w === GRUENDE.length) return;
+    await grundSetzen(offen, GRUENDE[w]);
+    if ((artOffen(aktArt) || []).length) return;
+  }
+  artikelVerlassen();
+}
+async function artikelVerlassen(){ aktArt = null; scannerSeite("beladen"); }
+function waehle(text, optionen){
+  return new Promise(res => {
+    $("wahl-text").textContent = text;
+    const box = $("wahl-liste"); box.innerHTML = "";
+    const zu = v => { $("wahl-bg").style.display = "none"; res(v); };
+    optionen.forEach((o, i) => { const b = document.createElement("button"); b.className = "btn btn-line wahl-knopf"; b.textContent = o; b.onclick = () => zu(i); box.appendChild(b); });
+    const ab = document.createElement("button"); ab.className = "btn btn-dark"; ab.textContent = "Abbrechen"; ab.onclick = () => zu(null); box.appendChild(ab);
+    $("wahl-bg").style.display = "flex";
+  });
 }
 
 // Beim Kunden, Schritt 1
@@ -991,6 +1177,11 @@ function abfahrtSetzen(a){
 
 // ---------- Lieferscheine eines Stopps ansehen / wieder ausladen ----------
 let stoppKey = null;
+function artKnopfText(beleg){
+  const a = L.art && L.art[beleg]; if (!a || !a.daten) return "Artikel prüfen";
+  const ps = a.daten.positionen, f = ps.filter(p => posFertig(a, p)).length;
+  return "Artikel " + f + "/" + ps.length + (f === ps.length ? " ✓" : "");
+}
 function zeigeStopp(key){
   stoppKey = key;
   const g = gruppen().find(x => x.key === key);
@@ -1000,6 +1191,7 @@ function zeigeStopp(key){
   const txt = { geladen:"im Auto", zugestellt:"zugestellt", nicht:"Problem gemeldet" };
   $("st-liste").innerHTML = g.ls.map(l => `<div class="ende-ls">
       <div><b>LS ${esc(l.beleg)}</b><div class="muted">${esc(txt[l.status]||l.status)}${l.insel ? " · " + esc(l.name || "") : ""}</div></div>
+      ${l.status === "geladen" ? `<button class="btn btn-line" style="min-height:48px;font-size:16px" onclick="artikelHolen(${esc(JSON.stringify(l.beleg))}, true)">${esc(artKnopfText(l.beleg))}</button>` : ""}
       ${l.status === "geladen" ? `<button class="btn btn-line" style="min-height:48px;font-size:16px" onclick="ausladen(${esc(JSON.stringify(l.beleg))})">Wieder entfernen</button>` : ""}
     </div>`).join("");
   zeige("s-stopp");

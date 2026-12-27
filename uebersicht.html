@@ -178,8 +178,9 @@ const lokalTag = iso => { const d = new Date(iso); return d.getFullYear()+"-"+St
 const tourKey = t => String(t||"").replace(/^\s*tour\s*/i,"").replace(/\s+/g,"").toUpperCase().replace(/Ü/g,"UE");
 const farbe = t => C.TOUR_FARBEN[(tourKey(t).match(/^[A-Z]+/)||[""])[0]] || "#111827";
 const dauer = (a,b) => { if(!a||!b) return "–"; const m = Math.round((new Date(b)-new Date(a))/60000); return Math.floor(m/60)+":"+String(m%60).padStart(2,"0")+" Std."; };
-const ARTEN = { tourwahl:"Tour gewählt", beladen:"Gepackt", kunde:"Kunde gescannt", uebergabe:"Übergabe gescannt", ls:"LS gescannt", nicht_zugestellt:"Nicht zugestellt", ausgeladen:"Wieder entfernt", checkin:"Eingecheckt (km)" };
+const ARTEN = { tourwahl:"Tour gewählt", beladen:"Gepackt", kunde:"Kunde gescannt", uebergabe:"Übergabe gescannt", ls:"LS gescannt", nicht_zugestellt:"Nicht zugestellt", ausgeladen:"Wieder entfernt", checkin:"Eingecheckt (km)", artikel:"Artikel gescannt", artikel_grund:"Artikel fehlt", ean_lernen:"EAN zugeordnet" };
 
+let lsPos = {};   // beleg_norm -> {positionen:[...]}, vom Leseprogramm
 let A = null, scans = [], letzte = [], fahrerNamen = {}, aktTab = "dashboard", von, bis, checkins = [], fahrzeugListe = [];
 
 if (fsaApi.demo) $("demo").style.display = "block";
@@ -212,6 +213,7 @@ async function laden(leise){
   try {
     const [s, l, f, ci, fz] = await Promise.all([fsaApi.bueroScans(A.token, von, bis), fsaApi.bueroLetzteLieferung(A.token), fsaApi.bueroFahrer(A.token),
       fsaApi.bueroCheckins(A.token).catch(() => []), fsaApi.bueroFahrzeuge(A.token).catch(() => [])]);
+    try { lsPos = {}; ((await fsaApi.bueroLsPositionen(A.token, von, bis)) || []).forEach(x => { lsPos[String(x.beleg_norm || x.belegnummer || "").replace(/\D/g, "")] = x; }); } catch (e) { lsPos = {}; }
     checkins = ci || []; fahrzeugListe = fz || [];
     if (!geoLaeuft) fsaApi.bueroGeo(A.token).then(g => { geoBestand = g; }).catch(() => {});
     scans = s; letzte = l; fahrerNamen = {}; f.forEach(x => fahrerNamen[x.id] = x.name);
@@ -768,6 +770,33 @@ function kunden(){
     '<p class="hinweis" style="margin-bottom:10px">Letzte erfolgreiche Lieferung je Kunde, unabhängig vom gewählten Zeitraum.</p><div id="ktab">' + t + '</div>';
 }
 // Pro Lieferschein: wer hat ihn eingeladen (mit welchem Fahrerzugang), wer hat ihn zugestellt
+// Artikelprüfung je LS: Positionen (Leseprogramm) + Artikel-Scans der Fahrer
+function artikelStand(beleg){
+  const d = lsPos[String(beleg).replace(/\D/g, "")];
+  if (!d || !d.positionen || !d.positionen.length) return null;
+  const gez = {}, grund = {}; let falsch = 0, gescannt = false;
+  scans.filter(s => s.belegnummer && String(s.belegnummer).replace(/\D/g, "") === String(beleg).replace(/\D/g, "")).sort((a, b) => a.zeit < b.zeit ? -1 : 1).forEach(s => {
+    if (s.art === "artikel" && s.ergebnis === "falsch") { falsch++; gescannt = true; }
+    else if (s.art === "artikel" && s.position != null) { gez[s.position] = (gez[s.position] || 0) + Number(s.menge || 0); gescannt = true; }
+    else if (s.art === "artikel_grund" && s.position != null) { grund[s.position] = s.grund ? s.grund + (s.grund_text ? ": " + s.grund_text : "") : null; gescannt = true; }
+  });
+  const pos = d.positionen.map(p => { const m = Number(p.menge || 1), g = gez[p.pos] || 0;
+    return Object.assign({}, p, { gez: g, voll: g >= m, grund: g >= m ? null : grund[p.pos] || null }); });
+  const voll = pos.filter(p => p.voll).length, mitGrund = pos.filter(p => !p.voll && p.grund);
+  return { pos, voll, n: pos.length, mitGrund, falsch, gescannt, offen: pos.filter(p => !p.voll && !p.grund) };
+}
+function artikelZelle(beleg){
+  const a = artikelStand(beleg);
+  if (!a) return "–";
+  const tip = a.pos.map(p => (p.voll ? "✓ " : p.grund ? "(✓) " : "○ ") + String(Number(p.gez)).replace(".", ",") + "/" + String(Number(p.menge)).replace(".", ",") + " " + (p.bezeichnung || p.nummer) + (p.grund ? " – " + p.grund : "")).join("\n");
+  let h;
+  if (!a.gescannt) h = '<span class="pill grau">nicht geprüft</span>';
+  else if (a.voll === a.n) h = '<span class="pill ok">✓ ' + a.n + '/' + a.n + '</span>';
+  else if (!a.offen.length) h = '<span class="pill ok">(✓) ' + a.voll + '/' + a.n + ' · ' + esc(Array.from(new Set(a.mitGrund.map(p => String(p.grund).split(":")[0]))).join(", ")) + '</span>';
+  else h = '<span class="pill falsch">unvollständig ' + a.voll + '/' + a.n + '</span>';
+  if (a.falsch) h += ' <span class="pill falsch">' + a.falsch + '× falscher Artikel</span>';
+  return H('<span title="' + esc(tip) + '" style="cursor:help">' + h + '</span>');
+}
 function lieferscheine(){
   const g = {};
   scans.slice().sort((a,b)=>a.zeit<b.zeit?-1:1).forEach(s => {
@@ -793,11 +822,11 @@ function lieferscheine(){
     x.ladeFahrer ? fn(x.ladeFahrer) : "–", x.ladeZeit ? vollFmt(x.ladeZeit) : "–", tourZelle(x.tour), x.abfahrt ? x.abfahrt + " Uhr" : "–",
     H(pill[x.status] + (x.falsch ? ' <span class="pill falsch">'+x.falsch+'× falsch gescannt</span>' : "")),
     x.zuFahrer ? fn(x.zuFahrer) + (x.ladeFahrer && x.zuFahrer !== x.ladeFahrer ? " ⚠" : "") : (x.ausFahrer ? "entfernt von " + fn(x.ausFahrer) : "–"),
-    x.zuZeit ? vollFmt(x.zuZeit) : (x.ausZeit ? vollFmt(x.ausZeit) : "–"), x.grund || ""]);
-  const t = tabelle(["LS","Kunde","Gepackt von","Gepackt um","Tour","Abfahrt","Status","Zugestellt von","Zugestellt um","Grund"], z, "Keine Lieferscheine im gewählten Zeitraum.");
+    x.zuZeit ? vollFmt(x.zuZeit) : (x.ausZeit ? vollFmt(x.ausZeit) : "–"), x.grund || "", artikelZelle(x.beleg)]);
+  const t = tabelle(["LS","Kunde","Gepackt von","Gepackt um","Tour","Abfahrt","Status","Zugestellt von","Zugestellt um","Grund","Artikel"], z, "Keine Lieferscheine im gewählten Zeitraum.");
   if (window._nurTabelle) return t;
   return '<div style="margin:12px 0"><label for="lss" class="hinweis">LS-Nummer, Kunde oder Fahrer suchen: </label><input id="lss" class="btn" style="min-width:260px" value="'+esc(window._lss||"")+'" oninput="lsSuche(this.value)"></div>' +
-    '<p class="hinweis" style="margin-bottom:10px">Jeder Lieferschein im gewählten Zeitraum: wer ihn mit welchem Zugang gepackt hat und wer ihn zugestellt hat. ⚠ = anderer Fahrer als beim Packen.</p><div id="lstab">' + t + '</div>';
+    '<p class="hinweis" style="margin-bottom:10px">Jeder Lieferschein im gewählten Zeitraum: wer ihn mit welchem Zugang gepackt hat und wer ihn zugestellt hat. ⚠ = anderer Fahrer als beim Packen. Spalte Artikel: Ergebnis der Artikelprüfung beim Packen (Maus drauf zeigt die Positionen).</p><div id="lstab">' + t + '</div>';
 }
 function lsSuche(v){ window._lss = v; window._nurTabelle = true; $("lstab").innerHTML = lieferscheine(); window._nurTabelle = false; }
 function kundenSuche(v){ window._ks = v; window._nurTabelle = true; $("ktab").innerHTML = kunden(); window._nurTabelle = false; }
@@ -886,6 +915,38 @@ async function geoSuchen(){
   geoLaeuft = false; geoStand = ""; geoBoxNeu();
 }
 
+// ---------- Leseprogramm (liest die Abisco-LS auf dem Büro-PC) ----------
+let leserStatus = null, leserNeu = "";
+function leserBox(){
+  if (leserStatus === null) { leserStatus = undefined; fsaApi.bueroLeserStatus(A.token).then(x => { leserStatus = x || {}; if (aktTab === "kundenliste") tab("kundenliste"); }).catch(() => { leserStatus = { fehler: true }; if (aktTab === "kundenliste") tab("kundenliste"); }); }
+  const st = leserStatus || {};
+  let zeile = "Status wird geladen …";
+  if (leserStatus && st.fehler) zeile = "Status nicht abrufbar.";
+  else if (leserStatus && !st.eingerichtet) zeile = "Noch nicht eingerichtet.";
+  else if (leserStatus) {
+    const alt = st.zuletzt ? (Date.now() - new Date(st.zuletzt)) / 60000 : null;
+    const ampel = alt == null ? "#9ca3af" : alt < 15 ? "#16a34a" : alt < 120 ? "#ca8a04" : "#dc2626";
+    zeile = '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + ampel + ';margin-right:6px"></span>' +
+      (st.zuletzt ? "Zuletzt gemeldet: " + esc(vollFmt(st.zuletzt)) : "Hat sich noch nicht gemeldet") +
+      (st.meldung ? " · " + esc(st.meldung) : "") + " · heute eingelesen: " + (st.ls_heute || 0) + " LS · gelernte EANs: " + (st.gelernt || 0);
+  }
+  return `<div class="box" style="padding:16px;display:flex;flex-direction:column;gap:10px">
+    <b>Leseprogramm (Artikel aus den Abisco-Lieferscheinen)</b>
+    <div>${zeile}</div>
+    <p class="hinweis">Das Leseprogramm läuft auf dem Büro-PC, liest die LS-PDFs aus Y:\\Belegkopien\\Lieferscheine (nur lesen) und schickt Artikel, Mengen und EAN an ScanDrive – ohne Preise. Für die Einrichtung braucht es einen Schlüssel. Ein neuer Schlüssel macht den alten ungültig.</p>
+    ${leserNeu ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="leser-key" class="btn" readonly style="min-width:420px;font-family:monospace" value="${esc(leserNeu)}" onclick="this.select()">
+      <button class="btn" onclick="leserKopieren()">Kopieren</button></div>
+      <p class="hinweis"><b>Nur jetzt sichtbar.</b> Im Leseprogramm bei „Einrichten“ einfügen. Danach diese Seite neu laden.</p>` :
+      `<div><button class="btn" onclick="leserSchluessel()">Schlüssel erzeugen</button></div>`}
+  </div>`;
+}
+async function leserSchluessel(){
+  if (leserStatus && leserStatus.eingerichtet && !confirm("Es gibt schon einen Schlüssel. Ein neuer macht den alten ungültig – das Leseprogramm muss dann neu eingerichtet werden. Weiter?")) return;
+  try { leserNeu = await fsaApi.bueroLeserSchluessel(A.token); leserStatus = null; }
+  catch (e) { alert("Schlüssel konnte nicht erzeugt werden: " + e.message); return; }
+  tab("kundenliste");
+}
+function leserKopieren(){ const i = $("leser-key"); i.select(); try { navigator.clipboard.writeText(i.value); } catch (e) { document.execCommand("copy"); } }
 function kundenliste(){
   if (kundenBestand === null) { kundenBestand = undefined; fsaApi.bueroKunden(A.token).then(l => { kundenBestand = l; kundenFehler = ""; if (aktTab === "kundenliste") tab("kundenliste"); }).catch(e => { kundenBestand = null; kundenFehler = e.message || "unbekannter Fehler"; if (aktTab === "kundenliste") tab("kundenliste"); }); }
   if (kundenFehler && kundenBestand === null) { const f = kundenFehler; kundenFehler = ""; return '<div class="box leer">Kundenliste konnte nicht geladen werden: ' + esc(f) + '. <button class="btn" onclick="tab(\'kundenliste\')">Nochmal versuchen</button></div>'; }
@@ -894,6 +955,7 @@ function kundenliste(){
   return `<div style="display:flex;flex-direction:column;gap:12px;margin-top:12px">
     <div class="box" style="padding:16px"><b>${n} Kunden</b> in der Liste${ohneTour ? " · " + ohneTour + " ohne Tour" : ""}.
       <p class="hinweis" style="margin-top:6px">Die Fahrer-App holt sich daraus Name, Adresse (für Google Maps), PLZ (Insel-Erkennung) und Tour (Warnung „falsche Tour“). Der Lieferschein-QR enthält nur Beleg- und Kundennummer.</p></div>
+    ${leserBox()}
     ${geoBox()}
     <div class="box" style="padding:16px;display:flex;flex-direction:column;gap:10px">
       <b>Neue Liste einfügen</b>
