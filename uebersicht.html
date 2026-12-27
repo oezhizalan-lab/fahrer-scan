@@ -92,7 +92,7 @@ body.dunkel .kt-eintrag.an{border-color:#60a5fa;box-shadow:0 0 0 1px #60a5fa}
 body.dunkel .linkbtn, body.dunkel a{color:#93c5fd}
 body.dunkel .demo{background:#2e1065;color:#ddd6fe}
 body.dunkel .fehler{color:#fca5a5}
-body.dunkel #karte-bg > div{background:#111a2e !important;color:#e2e8f0}
+body.dunkel #karte-bg > div, body.dunkel #ls-bg > div{background:#111a2e !important;color:#e2e8f0}
 body.dunkel [style*="background:#fef2f2"]{background:#2a1215 !important;border-color:#4c1414 !important}
 body.dunkel [style*="background:#fff7ed"]{background:#2a1a0a !important}
 body.dunkel [style*="background:#f8fafc"]{background:#0f1a30 !important}
@@ -230,7 +230,7 @@ async function laden(leise){
   if (leise && aktTab === "karte" && ktMap) ktSicht = { c: ktMap.getCenter(), z: ktMap.getZoom() };
   kacheln(); tab(aktTab);
 }
-const fn = id => fahrerNamen[id] || ("Fahrer " + id);
+const fn = id => id == null ? "noch kein Fahrer" : (fahrerNamen[id] || ("Fahrer " + id));
 let packIds = {};   // Zugänge "Lager" / "Verkauf": packen nur, fahren keine Tour
 const istPackId = id => !!packIds[id];
 // Wer hat den LS zuerst gepackt (z. B. Lager)? -> {fahrer_id, zeit}
@@ -267,12 +267,30 @@ function fahrtKm(stoppScans){
 }
 // Fahrten: pro Tag + Fahrer + Tour in Zeitfolge. Eine neue Fahrt beginnt, wenn nach Kundenstopps wieder eingeladen wird.
 // Die Abfahrt einer Fahrt ist die zuletzt gemeldete (eine Korrektur durch den Fahrer zählt).
+// Tour/Abfahrt eines LS laut Abisco (Leseprogramm)
+function lsTourInfo(beleg){
+  const n = String(beleg || "").replace(/\D/g, "");
+  const d = lsPos[n] || (gegen || []).find(x => String(x.beleg_norm || x.belegnummer).replace(/\D/g, "") === n);
+  return d ? { tour: d.tour || "", abfahrt: d.abfahrt || "" } : { tour: "", abfahrt: "" };
+}
 function fahrten(){
   plzKarteBauen();
   const offen = {}, alle = [], wahl = {};
+  // Von Lager/Verkauf gepackte LS, die noch kein Fahrer ins Auto genommen hat -> unter ihrer Tour zeigen
+  const packStand = {}, imAuto = {};
   scans.slice().sort((a,b)=>a.zeit<b.zeit?-1:1).forEach(s => {
-    if (istPackId(s.fahrer_id)) return;   // Lager / Verkauf fahren keine Tour
-    const basis = lokalTag(s.zeit) + "|" + s.fahrer_id + "|" + tourKey(s.tour);
+    if (!s.belegnummer || (s.art !== "beladen" && s.art !== "ausgeladen")) return;
+    if (istPackId(s.fahrer_id)) packStand[s.belegnummer] = s.art; else if (s.art === "beladen") imAuto[s.belegnummer] = true; else delete imAuto[s.belegnummer];
+  });
+  scans.slice().sort((a,b)=>a.zeit<b.zeit?-1:1).forEach(s0 => {
+    let s = s0;
+    if (istPackId(s.fahrer_id)) {   // Lager / Verkauf fahren keine Tour
+      if (s.art !== "beladen" || packStand[s.belegnummer] !== "beladen" || imAuto[s.belegnummer]) return;
+      const ti = lsTourInfo(s.belegnummer);
+      if (!ti.tour) return;          // Abholer
+      s = Object.assign({}, s, { tour: ti.tour, abfahrt: ti.abfahrt || null, fahrer_id: null, packer: s.fahrer_id });
+    }
+    const basis = lokalTag(s.zeit) + "|" + (s.fahrer_id == null ? "gepackt" : s.fahrer_id) + "|" + tourKey(s.tour) + (s.fahrer_id == null ? "|" + (s.abfahrt || "") : "");
     if (s.art==="tourwahl") { if (!s.abfahrt && !wahl[basis]) wahl[basis] = s.zeit; if (s.abfahrt && offen[basis]) offen[basis].abfahrt = s.abfahrt; return; }
     if (s.art==="checkin") { if (offen[basis] && s.fahrzeug) offen[basis].fahrzeug = s.fahrzeug; return; }
     let x = offen[basis];
@@ -500,7 +518,7 @@ function dashboardTab(){
   const nurHeute = heuteDrin && (new Date(bis) - new Date(von)) <= 86400000 * 1.05;
   const sumE = f.reduce((n, x) => n + x.info.erledigt, 0), sumS = f.reduce((n, x) => n + x.info.stopps, 0);
   const lsZu = scans.filter(s => s.art === "ls" && s.ergebnis === "ok").length;
-  const unterwegs = f.filter(x => x.info.laufend);
+  const unterwegs = f.filter(x => x.info.laufend && x.fahrer != null);
   const abf = Array.from(new Set(unterwegs.map(x => x.abfahrt).filter(Boolean))).map(a => parseInt(a, 10) + "-Uhr").join(", ");
   const gestern = new Date(); gestern.setDate(gestern.getDate() - 1);
   const kmG = tachoTage().filter(x => x.tag === lokalTag(gestern.toISOString())).reduce((n, x) => n + (x.gefahren > 0 ? x.gefahren : 0), 0);
@@ -568,18 +586,18 @@ function dbDetail(x, i, knoepfe){
   (x.scans || []).slice().sort((a, b) => a.zeit < b.zeit ? -1 : 1).forEach(s => {
     if (!s.belegnummer) return;
     const l = ls[s.belegnummer] || (ls[s.belegnummer] = { nr: s.belegnummer, kunde: "", status: "im Auto" });
-    if (s.art === "beladen") { const pk = packInfo(s.belegnummer); l.kunde = s.kundenname || ("Kd " + s.kundennummer); l.gepackt = pk ? fn(pk.fahrer_id) + " · " + zeitFmt(pk.zeit) : fn(s.fahrer_id) + " · " + zeitFmt(s.zeit); l.status = "im Auto"; l.geliefert = null; }
+    if (s.art === "beladen") { const pk = packInfo(s.belegnummer); l.kunde = s.kundenname || ("Kd " + s.kundennummer); l.gepackt = pk ? fn(pk.fahrer_id) + " · " + zeitFmt(pk.zeit) : fn(s.fahrer_id) + " · " + zeitFmt(s.zeit); l.status = s.fahrer_id == null ? "bereit" : "im Auto"; l.geliefert = null; }
     if (s.art === "ausgeladen") l.status = "entfernt";
     if (s.art === "ls" && s.ergebnis === "ok") { l.geliefert = fn(s.fahrer_id) + " · " + zeitFmt(s.zeit); l.status = "zugestellt"; }
     if (s.art === "nicht_zugestellt") { l.status = "nicht zugestellt"; l.grund = s.grund; }
   });
-  const chip = { "zugestellt": "ok", "im Auto": "grau", "entfernt": "grau", "nicht zugestellt": "falsch" };
-  const zeilen = Object.values(ls).filter(l => l.gepackt).map(l => [l.nr, l.kunde, l.gepackt || "–", l.geliefert || "–",
+  const chip = { "zugestellt": "ok", "im Auto": "grau", "bereit": "offen", "entfernt": "grau", "nicht zugestellt": "falsch" };
+  const zeilen = Object.values(ls).filter(l => l.gepackt).map(l => [lsLink(l.nr), l.kunde, l.gepackt || "–", l.geliefert || "–",
     H('<span class="pill ' + chip[l.status] + '">' + esc(l.status) + '</span>' + (l.grund ? ' <span class="hinweis" style="font-size:12px">' + esc(l.grund) + '</span>' : ''))]);
   return '<section class="db-detail" aria-label="Tour im Detail">' +
     '<div style="display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:flex-start"><div>' +
     '<div class="ld-tour" style="font-size:25px"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:' + fb + ';margin-right:10px;vertical-align:3px"></span>' + esc(x.tour || "–") + (x.abfahrt ? ' · ' + esc(parseInt(x.abfahrt, 10)) + '-Uhr-Tour' : ' <span style="font-family:Inter,sans-serif;font-size:15px;font-weight:600;color:var(--sub)">· Fahrt ab ' + esc(zeitFmt(x.beladen || x.tag)) + ' (ohne Abfahrtszeit)</span>') + (lokalTag(x.tag) !== lokalTag(new Date().toISOString()) ? ' <span style="font-family:Inter,sans-serif;font-size:15px;font-weight:600;color:var(--sub)">· ' + esc(tagFmt(x.tag)) + '</span>' : '') + '</div>' +
-    '<div style="font-size:15px;color:var(--sub);margin-top:4px">Gefahren von <b style="color:inherit">' + esc(fn(x.fahrer)) + '</b>' + (x.fahrzeug ? ' · ' + esc(x.fahrzeug) : '') + (km != null ? ' · km-Stand ' + Number(km).toLocaleString("de-DE") : '') + ' · letzter Scan ' + esc(relZeit(fi.letzter)) + '</div></div>' +
+    '<div style="font-size:15px;color:var(--sub);margin-top:4px">' + (x.fahrer == null ? 'Gepackt von Lager/Verkauf – <b style="color:inherit">noch kein Fahrer</b>, liegt bereit' : 'Gefahren von <b style="color:inherit">' + esc(fn(x.fahrer)) + '</b>') + (x.fahrzeug ? ' · ' + esc(x.fahrzeug) : '') + (km != null ? ' · km-Stand ' + Number(km).toLocaleString("de-DE") : '') + ' · letzter Scan ' + esc(relZeit(fi.letzter)) + '</div></div>' +
     '<button class="btn" onclick="karteOeffnen(' + i + ')">Auf Karte zeigen</button></div>' +
     (knoepfe || '') +
     '<div><div class="hinweis" style="text-transform:uppercase;letter-spacing:.5px;font-weight:700;font-size:13px;margin-bottom:10px">Stopps</div><ol style="list-style:none;margin:0;padding:0">' + (stopps || '<li class="hinweis">Noch keine Stopps.</li>') + '</ol></div>' +
@@ -611,7 +629,7 @@ function leitstandTab(){
   const zeig = f.slice(0, 12); window._fahrten = zeig;
   const heuteDrin = new Date(bis) > new Date() && new Date(von) <= new Date();
   const sumE = f.reduce((n, x) => n + x.info.erledigt, 0), sumS = f.reduce((n, x) => n + x.info.stopps, 0);
-  const unterwegs = f.filter(x => x.info.laufend).length;
+  const unterwegs = f.filter(x => x.info.laufend && x.fahrer != null).length;
   const probl = scans.filter(s => s.ergebnis === "falsch" || s.art === "nicht_zugestellt");
   const gestern = new Date(); gestern.setDate(gestern.getDate() - 1);
   const kmG = tachoTage().filter(x => x.tag === lokalTag(gestern.toISOString())).reduce((n, x) => n + (x.gefahren > 0 ? x.gefahren : 0), 0);
@@ -812,6 +830,46 @@ function artikelZelle(beleg){
   if (a.falsch) h += ' <span class="pill falsch">' + a.falsch + '× falscher Artikel</span>';
   return H('<span title="' + esc(tip) + '" style="cursor:help">' + h + '</span>');
 }
+// ---------- LS im Detail: welche Artikel sind drin? ----------
+function lsLink(beleg){ return H('<a href="#" style="color:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px" title="Artikel anzeigen" onclick="lsDetail(' + esc(JSON.stringify(String(beleg))) + ');return false">' + esc(beleg) + '</a>'); }
+function lsDetailZu(){ const bg = $("ls-bg"); if (bg) bg.remove(); }
+function lsDetail(beleg){
+  const nrm = String(beleg).replace(/\D/g, "");
+  const d = lsPos[nrm], a = artikelStand(beleg);
+  const g = (gegen || []).find(x => String(x.beleg_norm || x.belegnummer).replace(/\D/g, "") === nrm);
+  const sc = scans.filter(s => s.belegnummer && String(s.belegnummer).replace(/\D/g, "") === nrm).sort((x, y) => x.zeit < y.zeit ? -1 : 1);
+  const pack = sc.find(s => s.art === "beladen"), zu = sc.filter(s => s.art === "ls" && s.ergebnis === "ok").pop();
+  let bg = $("ls-bg");
+  if (!bg) { bg = document.createElement("div"); bg.id = "ls-bg";
+    bg.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1001;display:flex;align-items:center;justify-content:center;padding:16px";
+    bg.onclick = e => { if (e.target === bg) lsDetailZu(); };
+    document.addEventListener("keydown", function esc1(e){ if (e.key === "Escape") { lsDetailZu(); document.removeEventListener("keydown", esc1); } });
+    document.body.appendChild(bg); }
+  const kopf = [
+    (d && d.tour) || (g && g.tour) ? "Tour " + ((d && d.tour) || g.tour) + (((d && d.abfahrt) || (g && g.abfahrt)) ? " · " + ((d && d.abfahrt) || g.abfahrt) + " Uhr" : "") : "ohne Tour (Abholer)",
+    pack ? "gepackt von " + fn(pack.fahrer_id) + " · " + vollFmt(pack.zeit) : "noch nicht gepackt",
+    zu ? "zugestellt von " + fn(zu.fahrer_id) + " · " + vollFmt(zu.zeit) : null
+  ].filter(Boolean).join("  ·  ");
+  let inhalt;
+  if (!d || !d.positionen) inhalt = '<div class="box leer">Für diesen LS liegen keine Artikel vor. Er wurde vom Leseprogramm noch nicht eingelesen oder liegt außerhalb des gewählten Zeitraums.</div>';
+  else {
+    const pos = a ? a.pos : d.positionen;
+    const z = pos.map(p => {
+      const m = Number(p.menge || 1), gz = a ? p.gez : 0;
+      const st = !a || !a.gescannt ? '<span class="pill grau">nicht geprüft</span>' : p.voll ? '<span class="pill ok">✓ ' + String(gz).replace(".", ",") + '/' + String(m).replace(".", ",") + '</span>' :
+        p.grund ? '<span class="pill ok">(✓) ' + esc(p.grund) + '</span>' : '<span class="pill falsch">' + String(gz).replace(".", ",") + '/' + String(m).replace(".", ",") + ' offen</span>';
+      return [String(m).replace(".", ","), p.bezeichnung || "", [p.hersteller, p.nummer].filter(Boolean).join(" · "), p.lagerort || "–", H(st)];
+    });
+    inhalt = tabelle(["Menge", "Artikel", "Hersteller · Nummer", "Lagerort", "Geprüft"], z, "Keine Warenpositionen.") +
+      (a && a.falsch ? '<p class="hinweis" style="color:#ef4444">⚠ ' + a.falsch + '× falscher Artikel gescannt.</p>' : '') +
+      '<p class="hinweis">Versand- und Zustellkosten werden nicht angezeigt.</p>';
+  }
+  bg.innerHTML = '<div style="background:#fff;border-radius:14px;width:min(900px,100%);max-height:92vh;overflow:auto;padding:18px 20px;display:flex;flex-direction:column;gap:10px">' +
+    '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><b style="font-size:20px">' + esc((d && d.belegnummer) || (g && g.belegnummer) || beleg) + '</b>' +
+    ((g && g.kunde) || (pack && pack.kundenname) ? ' <span style="font-size:16px">· ' + esc((g && g.kunde) || pack.kundenname) + '</span>' : '') +
+    '<div class="hinweis" style="margin-top:4px">' + esc(kopf) + '</div></div><button class="btn" onclick="lsDetailZu()">Schließen</button></div>' + inhalt + '</div>';
+}
+
 // ---------- Gegenprüfung ----------
 // Ist die Abfahrt dieses LS schon vorbei? (Liefertag vor heute, oder heute und Abfahrtszeit erreicht)
 function gegenUeberfaellig(x){
@@ -842,7 +900,7 @@ function gegenZahl(){
 function gegenTab(){
   if (gegen === null) return '<div class="box leer">Die Gegenprüfung ist noch nicht eingerichtet (Datenbank-Erweiterung fehlt).</div>';
   const alle = gegen, offen = gegenOffen(), rot = offen.filter(gegenUeberfaellig);
-  const zeile = x => [x.belegnummer, (x.kunde || "") + (x.kundennummer ? " (" + x.kundennummer + ")" : ""), tourZelle(x.tour), x.abfahrt ? x.abfahrt + " Uhr" : "–",
+  const zeile = x => [lsLink(x.belegnummer), (x.kunde || "") + (x.kundennummer ? " (" + x.kundennummer + ")" : ""), tourZelle(x.tour), x.abfahrt ? x.abfahrt + " Uhr" : "–",
     x.lieferdatum ? tagFmt(x.lieferdatum + "T12:00:00") : "–", x.eingelesen ? vollFmt(x.eingelesen) : "–",
     H(gegenUeberfaellig(x) ? '<span class="pill falsch">Abfahrt vorbei – nicht gepackt</span>' : '<span class="pill offen">noch nicht gepackt</span>')];
   const sortiert = offen.slice().sort((a, b) => (gegenUeberfaellig(b) - gegenUeberfaellig(a)) || String(a.lieferdatum).localeCompare(String(b.lieferdatum)) || String(a.abfahrt).localeCompare(String(b.abfahrt)) || tourKey(a.tour).localeCompare(tourKey(b.tour)));
@@ -854,7 +912,7 @@ function gegenTab(){
       '<span><b style="color:' + (rot.length ? '#ef4444' : 'inherit') + '">' + rot.length + '</b> davon Abfahrt vorbei</span></div>' +
     tabelle(["LS","Kunde","Tour","Abfahrt","Liefertag","Gedruckt","Status"], sortiert.map(zeile), "Alle gedruckten Tour-Lieferscheine im Zeitraum sind gepackt. ✓") +
     (fertig.length ? '<details style="margin-top:12px"><summary class="hinweis" style="cursor:pointer">' + fertig.length + ' gepackte anzeigen</summary>' +
-      tabelle(["LS","Kunde","Tour","Abfahrt","Gepackt von","Gepackt um"], fertig.map(x => { const pk = packInfoGegen(x); return [x.belegnummer, (x.kunde || "") + (x.kundennummer ? " (" + x.kundennummer + ")" : ""), tourZelle(x.tour), x.abfahrt ? x.abfahrt + " Uhr" : "–", pk.von, pk.um]; }), "") + '</details>' : "");
+      tabelle(["LS","Kunde","Tour","Abfahrt","Gepackt von","Gepackt um"], fertig.map(x => { const pk = packInfoGegen(x); return [lsLink(x.belegnummer), (x.kunde || "") + (x.kundennummer ? " (" + x.kundennummer + ")" : ""), tourZelle(x.tour), x.abfahrt ? x.abfahrt + " Uhr" : "–", pk.von, pk.um]; }), "") + '</details>' : "");
 }
 function packInfoGegen(x){
   if (x.gepackt_um) return { von: fn(x.gepackt_von), um: vollFmt(x.gepackt_um) };
@@ -883,7 +941,7 @@ function lieferscheine(){
                             .sort((a,b)=>(a.ladeZeit||a.packZeit||a.zuZeit||"")<(b.ladeZeit||b.packZeit||b.zuZeit||"")?1:-1);
   const pill = { gepackt:'<span class="pill grau">Gepackt, noch nicht im Auto</span>', geladen:'<span class="pill offen">Im Auto</span>', zugestellt:'<span class="pill ok">Zugestellt</span>',
                  nicht:'<span class="pill falsch">Nicht zugestellt</span>', ausgeladen:'<span class="pill grau">Wieder entfernt</span>', "":'<span class="pill grau">nur beim Kunden gescannt</span>' };
-  const z = l.map(x => [x.beleg, (x.name||"") + (x.kd?" ("+x.kd+")":""),
+  const z = l.map(x => [lsLink(x.beleg), (x.name||"") + (x.kd?" ("+x.kd+")":""),
     x.packFahrer ? fn(x.packFahrer) + (x.ladeFahrer ? " → Auto: " + fn(x.ladeFahrer) : "") : x.ladeFahrer ? fn(x.ladeFahrer) : "–",
     x.packZeit ? vollFmt(x.packZeit) : x.ladeZeit ? vollFmt(x.ladeZeit) : "–", tourZelle(x.tour), x.abfahrt ? x.abfahrt + " Uhr" : "–",
     H(pill[x.status] + (x.falsch ? ' <span class="pill falsch">'+x.falsch+'× falsch gescannt</span>' : "")),
