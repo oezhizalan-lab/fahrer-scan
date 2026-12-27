@@ -458,8 +458,10 @@ async function zeigeLogin(){
   zeige("s-login");
   try { fahrer = await fsaApi.fahrerListe(); save("fsa_fahrer_cache", fahrer); $("login-fehler").textContent=""; }
   catch(e){ $("login-fehler").textContent = "Kein Netz. Es wird die zuletzt bekannte Fahrerliste gezeigt."; }
-  $("fahrerliste").innerHTML = fahrer.map(f =>
-    `<button class="wahl" onclick="fahrerWahl(${f.id})">${esc(f.name)}${istPackRolle(f) ? '<small>nur packen · ohne Code</small>' : f.muss_aendern?'<small>erstes Anmelden</small>':''}</button>`).join("")
+  const knopf = f => `<button class="wahl" onclick="fahrerWahl(${f.id})">${esc(f.name)}${istPackRolle(f) ? '<small>nur packen · ohne Code</small>' : f.muss_aendern?'<small>erstes Anmelden</small>':''}</button>`;
+  const fahrende = fahrer.filter(f => !istPackRolle(f)), packer = fahrer.filter(istPackRolle);
+  $("fahrerliste").innerHTML = (fahrende.map(knopf).join("") +
+    (packer.length ? '<h2 style="margin:22px 0 4px;font-size:22px">Wer packt?</h2><p class="muted" style="margin:0 0 8px">Lager und Verkauf: nur Lieferscheine packen und Artikel prüfen.</p>' + packer.map(knopf).join("") : ""))
     || '<p class="muted">Noch keine Fahrer angelegt.</p>';
 }
 function istPackRolle(f){ return !!f && (f.rolle === "lager" || f.rolle === "verkauf"); }
@@ -827,7 +829,12 @@ window.fsaTestScan = gescannt;   // zum Ausprobieren ohne Kamera
 // Vor der Abfahrt
 async function einladen(c){
   if (c.typ !== "LS") { vib([80,60,80]); toast("Das ist kein Lieferschein."); return; }
-  if (L.ls[c.beleg]) { vib(60); toast("LS " + c.beleg + " ist schon gepackt."); return; }
+  if (L.ls[c.beleg]) {   // schon gepackt: Artikelliste wieder öffnen (z. B. um weiterzuprüfen)
+    vib(60);
+    const ad = L.art && L.art[c.beleg] && L.art[c.beleg].daten;
+    if (ad && warePos(ad).length) { toast("LS " + c.beleg + " ist schon gepackt – Artikelliste geöffnet.", 2000); artikelOeffnen(c.beleg); return; }
+    toast("LS " + c.beleg + " ist schon gepackt.", 1800); artikelHolen(c.beleg, false); return;
+  }
   // Abfahrt automatisch: beim ersten LS, und neu, wenn das Auto leer ist und die nächste Abfahrt dran ist
   const manuell = L.abfahrtManuell && (Date.now() - L.abfahrtManuell) < 90*60000;
   if (!istPacker() && (!L.abfahrt || (!offeneLs().length && !manuell))) {
@@ -916,6 +923,7 @@ function artikelZeichnen(){
   const pos = warePos(a.daten).slice().sort((x, y) => (x.lagerort || "~").localeCompare(y.lagerort || "~", "de", { numeric:true }) || x.pos - y.pos);
   const fertig = pos.filter(p => posFertig(a, p)).length;
   $("art-box").innerHTML = '<div class="art-kopf"><span>Kartons scannen – jeder Scan zählt 1</span><b>' + fertig + ' / ' + pos.length + ' ✓</b></div>' +
+    '<button class="btn btn-line" style="min-height:40px;font-size:15px;align-self:flex-start" onclick="ausladen(' + esc(JSON.stringify(aktArt)) + ')">LS wieder entfernen</button>' +
     pos.map(p => {
       const g = a.gez[p.pos] || 0, m = Number(p.menge || 1), gr = a.grund[p.pos];
       const voll = g >= m, kl = voll ? "voll" : gr ? "grund" : "";
@@ -1255,13 +1263,17 @@ function zeigeStopp(key){
 }
 async function ausladen(beleg){
   const l = L.ls[beleg]; if (!l || l.status !== "geladen") return;
-  if (!(await frage("LS " + beleg + " (" + (l.name || "Kd-Nr. " + l.kd) + ") wieder entfernen?\nDer Lieferschein wird aus deiner Tour entfernt.", "Entfernen", "Abbrechen"))) return;
+  if (!(await frage("LS " + beleg + " (" + (l.name || "Kd-Nr. " + l.kd) + ") wieder entfernen?\n" + (istPacker() ? "Er gilt dann wieder als nicht gepackt." : "Der Lieferschein wird aus deiner Tour entfernt."), "Entfernen", "Abbrechen"))) return;
   delete L.ls[beleg];
   const k = gruppenKey(l);
   if (!Object.values(L.ls).some(x => gruppenKey(x) === k)) L.reihe = (L.reihe || []).filter(r => r !== k);
   save("fsa_ladung", L);
   merke({ art:"ausgeladen", belegnummer:l.beleg, kundennummer:l.kd, kundenname:l.name, plz:l.plz });
   toast("LS " + beleg + " entfernt.");
+  if (L.art) delete L.art[beleg];
+  save("fsa_ladung", L);
+  if (aktArt === beleg) aktArt = null;
+  if (istPacker()) return zeigeHome();
   if (gruppen().some(x => x.key === k)) zeigeStopp(k); else zeigeHome();
 }
 
