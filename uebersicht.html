@@ -1043,6 +1043,25 @@ async function geoSuchen(){
   geoLaeuft = false; geoStand = ""; geoBoxNeu();
 }
 
+// ---------- Kunden-Aufkleber (QR) für alle Tourenkunden ----------
+function aufkleberKunden(){ return (kundenBestand || []).filter(k => k.kundennummer && String(k.tour || "").trim() && !/abhol/i.test(k.tour))
+  .sort((a, b) => tourKey(a.tour).localeCompare(tourKey(b.tour)) || String(a.name).localeCompare(String(b.name), "de")); }
+function aufkleberBox(){
+  if (!Array.isArray(kundenBestand)) return "";
+  const n = aufkleberKunden().length;
+  return `<div class="box" style="padding:16px;display:flex;flex-direction:column;gap:10px">
+    <b>Kunden-Aufkleber (QR-Code) drucken</b>
+    <p class="hinweis">Öffnet die Druckseite mit allen <b>${n}</b> Tourenkunden aus dieser Liste (Abholer ohne Tour sind nicht dabei), sortiert nach Tour. Gedruckt wird auf A4-Etikettenbögen 3 × 8 à 70 × 37 mm.</p>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn" onclick="aufkleberOeffnen()"${n ? "" : " disabled"}>Aufkleber für alle Tourenkunden öffnen</button>
+    <label class="hinweis">je <input id="ak-anz" type="number" min="1" max="5" value="2" style="width:54px" class="btn"> × (einer als Ersatz)</label></div>
+  </div>`;
+}
+function aufkleberOeffnen(){
+  const liste = aufkleberKunden().map(k => k.kundennummer + ";" + String(k.name || "").replace(/[;\t\r\n]+/g, " ").trim()).join("\n");
+  try { localStorage.setItem("fsa_aufkleber", JSON.stringify({ liste, anzahl: Number(($("ak-anz") || {}).value) || 1, zeit: Date.now() })); } catch (e) { alert("Konnte die Liste nicht übergeben."); return; }
+  window.open("aufkleber.html?aus=scandrive", "_blank");
+}
+
 // ---------- Leseprogramm (liest die Abisco-LS auf dem Büro-PC) ----------
 let leserStatus = null, leserNeu = "";
 function leserBox(){
@@ -1083,6 +1102,7 @@ function kundenliste(){
   return `<div style="display:flex;flex-direction:column;gap:12px;margin-top:12px">
     <div class="box" style="padding:16px"><b>${n} Kunden</b> in der Liste${ohneTour ? " · " + ohneTour + " ohne Tour" : ""}.
       <p class="hinweis" style="margin-top:6px">Die Fahrer-App holt sich daraus Name, Adresse (für Google Maps), PLZ (Insel-Erkennung) und Tour (Warnung „falsche Tour“). Der Lieferschein-QR enthält nur Beleg- und Kundennummer.</p></div>
+    ${aufkleberBox()}
     ${leserBox()}
     ${geoBox()}
     <div class="box" style="padding:16px;display:flex;flex-direction:column;gap:10px">

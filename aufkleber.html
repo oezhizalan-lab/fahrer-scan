@@ -54,6 +54,7 @@ textarea{width:100%;min-height:220px;border:1px solid #d1d5db;border-radius:12px
   <div class="reihe">
     <button class="btn" onclick="erzeugen()">Vorschau</button>
     <button class="btn an" onclick="erzeugen();window.print()">Drucken</button>
+    <button class="btn" id="zipknopf" onclick="einzelnZip()">Pro Kunde eine Datei (ZIP)</button>
   </div>
   <p id="info" class="hinweis"></p>
 </div>
@@ -61,6 +62,7 @@ textarea{width:100%;min-height:220px;border:1px solid #d1d5db;border-radius:12px
 
 <script src="config.js"></script>
 <script src="vendor/qrcode.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function qrSvg(text){
@@ -81,6 +83,7 @@ function erzeugen(){
     const U = (window.FSA_CONFIG||{}).UEBERGABE || { name:"Nordfriesland Logistik" };
     items.unshift({ code: "CA|UE|NFL|" + U.name, nr: "Übergabe Inseln", name: U.name, ue:true });
   }
+  window._items = items;
   const n = Math.max(1, Math.min(5, parseInt(document.getElementById("anzahl").value,10)||1));
   const alle = []; items.forEach(x => { for (let i=0;i<n;i++) alle.push(x); });
   let html = "";
@@ -91,6 +94,50 @@ function erzeugen(){
   document.getElementById("boegen").innerHTML = html;
   document.getElementById("info").textContent = alle.length + " Aufkleber auf " + Math.ceil(alle.length/24) + " Bogen." + (fehler.length ? " Übersprungen (keine gültige Kundennummer): Zeile " + fehler.join(", ") : "");
 }
+// Ein Aufkleber als PNG (70 × 37 mm bei 300 dpi), z. B. für einen Etikettendrucker oder zum Verschicken
+function etikettPng(x){
+  const W = 827, Hh = 437, c = document.createElement("canvas"); c.width = W; c.height = Hh;
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, Hh);
+  const q = qrcode(0, "M"); q.addData(x.code, "Byte"); q.make();
+  const n = q.getModuleCount(), rand = 2, gross = 380, z = gross / (n + 2 * rand), ox = 28, oy = (Hh - gross) / 2;
+  g.fillStyle = "#000";
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) g.fillRect(Math.floor(ox + (k + rand) * z), Math.floor(oy + (r + rand) * z), Math.ceil(z), Math.ceil(z));
+  const tx = ox + gross + 22, maxW = W - tx - 20;
+  const zeile = (t, font, y, farbe) => { g.font = font; g.fillStyle = farbe || "#000"; let s = String(t); while (g.measureText(s).width > maxW && s.length > 3) s = s.slice(0, -2) + "…"; g.fillText(s, tx, y); };
+  zeile("CLAUSEN AUTOTEILE", "bold 30px Arial", 95, "#444");
+  // Name ggf. auf zwei Zeilen
+  g.font = "bold 44px Arial"; const w = String(x.name).split(" "); let l1 = "", l2 = "";
+  w.forEach(t => { if (!l2 && g.measureText((l1 + " " + t).trim()).width <= maxW) l1 = (l1 + " " + t).trim(); else l2 = (l2 + " " + t).trim(); });
+  zeile(l1, "bold 44px Arial", 170); if (l2) zeile(l2, "bold 44px Arial", 222);
+  zeile(x.nr, "34px Arial", l2 ? 285 : 240);
+  zeile("Bitte nicht entfernen – Lieferkontrolle", "20px Arial", 380, "#555");
+  return new Promise(res => c.toBlob(res, "image/png"));
+}
+function dateiName(x){ return (x.ue ? "Uebergabe " : x.nr.replace("Kd-Nr. ", "Kd-") + " ") + String(x.name).replace(/&/g, "und").replace(/[^0-9A-Za-zÄÖÜäöüß \-_.]/g, "").replace(/\s+/g, " ").trim().slice(0, 60) + ".png"; }
+async function einzelnZip(){
+  if (!window.JSZip) { alert("Das ZIP-Modul konnte nicht geladen werden (Internet?)."); return; }
+  erzeugen();
+  const k = document.getElementById("zipknopf"); k.disabled = true; k.textContent = "Erstelle Dateien …";
+  try {
+    const zip = new JSZip(), namen = {};
+    for (const x of window._items || []) {
+      let nm = dateiName(x); if (namen[nm]) nm = nm.replace(/\.png$/, " (" + (++namen[nm]) + ").png"); else namen[nm] = 1;
+      zip.file(nm, await etikettPng(x));
+    }
+    const blob = await zip.generateAsync({ type: "blob" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "Kunden-Aufkleber.zip"; document.body.appendChild(a); a.click(); a.remove();
+  } finally { k.disabled = false; k.textContent = "Pro Kunde eine Datei (ZIP)"; }
+}
+
+// Aus der Büroübersicht übergeben (Kundenliste > "Aufkleber für alle Tourenkunden öffnen")
+try {
+  const u = JSON.parse(localStorage.getItem("fsa_aufkleber") || "null");
+  if (/aus=scandrive/.test(location.search) && u && u.liste && Date.now() - u.zeit < 600000) {
+    document.getElementById("liste").value = u.liste;
+    document.getElementById("anzahl").value = Math.max(1, Math.min(5, u.anzahl || 1));
+    localStorage.removeItem("fsa_aufkleber");
+  }
+} catch (e) {}
 erzeugen();
 </script>
 </body>
