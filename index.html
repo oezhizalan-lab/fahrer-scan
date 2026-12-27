@@ -870,8 +870,10 @@ let aktArt = null;
 artikelHolen.versuche = {};
 const GRUENDE = ["Fehlbestand", "Leerer Inhalt", "Altteil", "Sonstiges"];
 function artZustand(beleg){ L.art = L.art || {}; return L.art[beleg] || (L.art[beleg] = { gez:{}, grund:{} }); }
+const NEBENKOSTEN = /zustell|versand|fracht|porto|transportkost|lieferkost|anfahrt|expresszuschlag|kurier/i;
+function warePos(d){ return ((d && d.positionen) || []).filter(p => !NEBENKOSTEN.test(String(p.bezeichnung || "") + " " + String(p.nummer || ""))); }
 function posFertig(a, p){ return (a.gez[p.pos] || 0) >= Number(p.menge || 1) || !!a.grund[p.pos]; }
-function artOffen(beleg){ const a = L.art && L.art[beleg]; if (!a || !a.daten) return null; return a.daten.positionen.filter(p => !posFertig(a, p)); }
+function artOffen(beleg){ const a = L.art && L.art[beleg]; if (!a || !a.daten) return null; return warePos(a.daten).filter(p => !posFertig(a, p)); }
 function mengeText(m){ m = Number(m == null || m === "" ? 1 : m); if (isNaN(m)) m = 0; return (Math.round(m * 100) / 100).toString().replace(".", ","); }
 async function artikelHolen(beleg, ausListe){
   if (!fsaApi.lsPositionen || !S) return;
@@ -881,7 +883,7 @@ async function artikelHolen(beleg, ausListe){
     try { d = await fsaApi.lsPositionen(S.id, S.pin, beleg); }
     catch (e) { if (ausListe) toast("Artikel konnten nicht geladen werden (kein Netz?)."); return; }
   }
-  if (!d || !d.positionen || !d.positionen.length) {
+  if (!d || !warePos(d).length) {
     if (ausListe) { toast("Für LS " + beleg + " sind noch keine Artikel da."); return; }
     // LS kam gerade erst aus dem Drucker: das Leseprogramm braucht ein paar Sekunden -> bis zu 60 s nachfragen
     const n = (artikelHolen.versuche[beleg] || 0) + 1; artikelHolen.versuche[beleg] = n;
@@ -911,7 +913,7 @@ function artikelOeffnen(beleg){
 }
 function artikelZeichnen(){
   const a = L.art && L.art[aktArt]; if (!a || !a.daten) return;
-  const pos = a.daten.positionen.slice().sort((x, y) => (x.lagerort || "~").localeCompare(y.lagerort || "~", "de", { numeric:true }) || x.pos - y.pos);
+  const pos = warePos(a.daten).slice().sort((x, y) => (x.lagerort || "~").localeCompare(y.lagerort || "~", "de", { numeric:true }) || x.pos - y.pos);
   const fertig = pos.filter(p => posFertig(a, p)).length;
   $("art-box").innerHTML = '<div class="art-kopf"><span>Kartons scannen – jeder Scan zählt 1</span><b>' + fertig + ' / ' + pos.length + ' ✓</b></div>' +
     pos.map(p => {
@@ -937,7 +939,7 @@ async function artikelCode(text){
     await artikelVerlassen(); einladen(c); return;
   }
   if (!/^\d{8,14}$/.test(t)) { vib([80,60,80]); toast("Unbekannter Code"); return; }
-  const a = L.art[aktArt], liste = a.daten.positionen;
+  const a = L.art[aktArt], liste = warePos(a.daten);
   const passend = liste.filter(p => (p.eans || []).some(e => eanGleich(e, t)));
   if (passend.length) { artikelZaehlen(passend.find(p => (a.gez[p.pos] || 0) < Number(p.menge || 1)) || passend[0], t, false); return; }
   // unbekannte EAN: Fahrer ordnet einmal zu, ab dann kennt ScanDrive sie
@@ -972,7 +974,7 @@ function artikelZaehlen(p, ean, manuell, menge){
   else toast("✓ " + mengeText(a.gez[p.pos]) + "/" + mengeText(m) + " " + (p.bezeichnung || p.nummer), 1200);
 }
 async function positionMenue(pos){
-  const a = L.art[aktArt], p = a.daten.positionen.find(x => x.pos === pos); if (!p) return;
+  const a = L.art[aktArt], p = warePos(a.daten).find(x => x.pos === pos); if (!p) return;
   const m = Number(p.menge || 1), g = a.gez[p.pos] || 0;
   const opt = ["Von Hand abhaken (alles da)", "Menge eintippen"].concat(GRUENDE.map(x => "Fehlt: " + x));
   if (g || a.grund[p.pos]) opt.push("Zurücksetzen");
@@ -1234,7 +1236,7 @@ function abfahrtSetzen(a){
 let stoppKey = null;
 function artKnopfText(beleg){
   const a = L.art && L.art[beleg]; if (!a || !a.daten) return "Artikel prüfen";
-  const ps = a.daten.positionen, f = ps.filter(p => posFertig(a, p)).length;
+  const ps = warePos(a.daten), f = ps.filter(p => posFertig(a, p)).length;
   return "Artikel " + f + "/" + ps.length + (f === ps.length ? " ✓" : "");
 }
 function zeigeStopp(key){

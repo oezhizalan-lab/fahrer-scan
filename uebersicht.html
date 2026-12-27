@@ -794,8 +794,9 @@ function artikelStand(beleg){
     else if (s.art === "artikel" && s.position != null) { gez[s.position] = (gez[s.position] || 0) + Number(s.menge || 0); gescannt = true; }
     else if (s.art === "artikel_grund" && s.position != null) { grund[s.position] = s.grund ? s.grund + (s.grund_text ? ": " + s.grund_text : "") : null; gescannt = true; }
   });
-  const pos = d.positionen.map(p => { const m = Number(p.menge || 1), g = gez[p.pos] || 0;
+  const pos = d.positionen.filter(p => !/zustell|versand|fracht|porto|transportkost|lieferkost|anfahrt|expresszuschlag|kurier/i.test(String(p.bezeichnung || "") + " " + String(p.nummer || ""))).map(p => { const m = Number(p.menge || 1), g = gez[p.pos] || 0;
     return Object.assign({}, p, { gez: g, voll: g >= m, grund: g >= m ? null : grund[p.pos] || null }); });
+  if (!pos.length) return null;
   const voll = pos.filter(p => p.voll).length, mitGrund = pos.filter(p => !p.voll && p.grund);
   return { pos, voll, n: pos.length, mitGrund, falsch, gescannt, offen: pos.filter(p => !p.voll && !p.grund) };
 }
