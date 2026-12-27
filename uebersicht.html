@@ -220,7 +220,11 @@ async function laden(leise){
     try { lsPos = {}; ((await fsaApi.bueroLsPositionen(A.token, von, bis)) || []).forEach(x => { lsPos[String(x.beleg_norm || x.belegnummer || "").replace(/\D/g, "")] = x; }); } catch (e) { lsPos = {}; }
     checkins = ci || []; fahrzeugListe = fz || [];
     if (!geoLaeuft) fsaApi.bueroGeo(A.token).then(g => { geoBestand = g; }).catch(() => {});
-    scans = s; letzte = l; fahrerNamen = {}; packIds = {}; f.forEach(x => { fahrerNamen[x.id] = x.name; if (x.rolle === "lager" || x.rolle === "verkauf") packIds[x.id] = true; });
+    scans = s; letzte = l; fahrerNamen = {}; packIds = {};
+    let rollen = {};   // Rollen sicher über die Fahrerliste (enthält "rolle"), falls die Tabelle sie nicht liefert
+    try { ((await fsaApi.fahrerListe()) || []).forEach(x => { if (x.rolle) rollen[x.id] = x.rolle; }); } catch (e) {}
+    f.forEach(x => { fahrerNamen[x.id] = x.name; const r = x.rolle || rollen[x.id];
+      if (r === "lager" || r === "verkauf" || (!r && /^(lager|verkauf)$/i.test(String(x.name).trim()))) packIds[x.id] = true; });
     // Kundenliste (für die PLZ der km-Schätzung) einmal im Hintergrund holen
     if (kundenBestand === null) { kundenBestand = undefined; fsaApi.bueroKunden(A.token).then(k => { kundenBestand = k; kacheln(); if (aktTab === "touren" || aktTab === "kundenliste") tab(aktTab); }).catch(() => { kundenBestand = null; }); }
   } catch(e) {
