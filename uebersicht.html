@@ -135,6 +135,7 @@ body.dunkel{--k:#111a2e;--r0:#1e293b;--sub:#94a3b8;--str:#1e293b}
     <button class="tab an" data-t="dashboard" onclick="tab('dashboard')">Dashboard</button>
     <button class="tab" data-t="karte" onclick="tab('karte')">Karte</button>
     <button class="tab" data-t="touren" onclick="tab('touren')">Touren</button>
+    <button class="tab" data-t="auswertung" onclick="tab('auswertung')">Auswertung</button>
     <button class="tab" data-t="lieferscheine" onclick="tab('lieferscheine')">Lieferscheine</button>
     <button class="tab" data-t="gegen" onclick="tab('gegen')">Gegenprüfung<span id="gegen-zahl"></span></button>
     <button class="tab" data-t="fahrzeuge" onclick="tab('fahrzeuge')">Fahrzeuge &amp; km</button>
@@ -799,17 +800,77 @@ function kacheln(){
     .map(([w,z])=>`<div class="kachel"><div class="zahl">${z}</div><div class="was">${w}</div></div>`).join("");
 }
 
-const TITEL = { dashboard:"Dashboard", leitstand:"Leitstand", karte:"Karte", touren:"Touren", lieferscheine:"Lieferscheine", gegen:"Gegenprüfung – gedruckt, aber nicht gepackt", fahrzeuge:"Fahrzeuge & km", probleme:"Probleme", kunden:"Kunden – zuletzt beliefert", auffaellig:"Auffällige Zeiten", alle:"Alle Scans", kundenliste:"Kundenliste" };
+const TITEL = { dashboard:"Dashboard", leitstand:"Leitstand", karte:"Karte", touren:"Touren", auswertung:"Auswertung – Ankunftszeiten und Tourdauer", lieferscheine:"Lieferscheine", gegen:"Gegenprüfung – gedruckt, aber nicht gepackt", fahrzeuge:"Fahrzeuge & km", probleme:"Probleme", kunden:"Kunden – zuletzt beliefert", auffaellig:"Auffällige Zeiten", alle:"Alle Scans", kundenliste:"Kundenliste" };
 function zumDashboard(){ if ($("karte-bg") && typeof karteZu === "function") karteZu(); window.scrollTo(0, 0); tab("dashboard"); }
 function tab(t){
   if (aktTab === "karte" && t === "karte" && ktMap) { ktSicht = { c: ktMap.getCenter(), z: ktMap.getZoom() }; }
   if (ktMap) { ktMap.remove(); ktMap = null; }
   aktTab = t; document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("an", b.dataset.t===t));
   $("seiten-titel").textContent = TITEL[t] || "";
-  $("kacheln").style.display = (t === "leitstand" || t === "karte" || t === "dashboard") ? "none" : "";
-  const h = { dashboard: dashboardTab, leitstand: leitstandTab, karte: karteTab, touren, lieferscheine, gegen: gegenTab, fahrzeuge: fahrzeugeTab, probleme, kunden, auffaellig: auffaelligTab, alle, kundenliste }[t]();
+  $("kacheln").style.display = (t === "leitstand" || t === "karte" || t === "dashboard" || t === "auswertung") ? "none" : "";
+  const zg = document.querySelector("#seiten-titel + .gruppe"); if (zg) zg.style.display = t === "auswertung" ? "none" : "";
+  const h = { dashboard: dashboardTab, leitstand: leitstandTab, karte: karteTab, touren, auswertung: auswertungTab, lieferscheine, gegen: gegenTab, fahrzeuge: fahrzeugeTab, probleme, kunden, auffaellig: auffaelligTab, alle, kundenliste }[t]();
   $("inhalt").innerHTML = h;
   if (t === "karte") setTimeout(karteTabZeichnen, 0);
+}
+// ---------- Auswertung: Ankunft erster/letzter Kunde, Tourdauer und Stopps je Tour und Abfahrt ----------
+// Eine Fahrt = Tag + Fahrer + Tour + Abfahrt. Losgefahren = letzter LS gepackt vor dem ersten Kunden.
+// Tourdauer = Losgefahren bis letzter Kunde (ohne Rückfahrt). Packer (Lager/Verkauf) zählen nicht.
+let awTage = 30, awDaten = null, awLaedt = false, awFehler = "";
+function awLaden(tage){
+  awTage = tage || awTage; awDaten = null; awFehler = ""; awLaedt = true; if (aktTab === "auswertung") tab("auswertung");
+  const bisD = new Date(); bisD.setHours(24, 0, 0, 0); const vonD = new Date(bisD); vonD.setDate(vonD.getDate() - awTage);
+  fsaApi.bueroTourScans(A.token, vonD.toISOString(), bisD.toISOString())
+    .then(d => { awDaten = d || []; }).catch(e => { awFehler = e.message || String(e); awDaten = []; })
+    .finally(() => { awLaedt = false; if (aktTab === "auswertung") tab("auswertung"); });
+}
+const minTag = iso => { const d = new Date(iso); return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; };
+const uhr = m => m == null || isNaN(m) ? "–" : String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(Math.round(m % 60) % 60).padStart(2, "0");
+const dauerTxt = m => m == null || isNaN(m) ? "–" : (m >= 60 ? Math.floor(m / 60) + " Std. " : "") + Math.round(m % 60) + " Min.";
+const schnitt = l => { const v = l.filter(x => x != null && !isNaN(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+function awFahrten(daten){
+  const f = {};
+  daten.filter(s => s.fahrer_id != null && !packIds[s.fahrer_id] && s.tour).forEach(s => {
+    const k = lokalTag(s.zeit) + "|" + s.fahrer_id + "|" + s.tour + "|" + (s.abfahrt || "");
+    (f[k] || (f[k] = { tag: lokalTag(s.zeit), fahrer: s.fahrer_id, tour: s.tour, abfahrt: s.abfahrt || "", s: [] })).s.push(s);
+  });
+  return Object.values(f).map(x => {
+    const ss = x.s.sort((a, b) => a.zeit < b.zeit ? -1 : 1);
+    const besuch = ss.filter(s => s.art === "kunde" || s.art === "uebergabe");
+    if (!besuch.length) return null;                                     // nur gepackt, nicht gefahren
+    const erster = besuch[0].zeit;
+    const gepackt = ss.filter(s => s.art === "beladen" && s.zeit <= erster);
+    const los = gepackt.length ? gepackt[gepackt.length - 1].zeit : null;
+    const ende = ss.filter(s => s.art !== "beladen").slice(-1)[0].zeit;
+    const stopps = new Set(besuch.map(s => s.kundennummer)).size;
+    const dauer = los ? (new Date(ende) - new Date(los)) / 60000 : null;
+    return Object.assign(x, { los: los ? minTag(los) : null, erster: minTag(erster), letzter: minTag(ende), dauer: dauer != null && dauer >= 0 && dauer < 600 ? dauer : null, stopps });
+  }).filter(Boolean);
+}
+function auswertungTab(){
+  if (awDaten === null && !awLaedt) { setTimeout(() => awLaden(), 0); }
+  const knopf = t => '<button class="btn' + (awTage === t ? ' an" style="background:#1d4ed8;color:#fff;border-color:#1d4ed8' : '') + '" onclick="awLaden(' + t + ')">' + t + ' Tage</button>';
+  let h = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 14px"><b style="margin-right:6px">Zeitraum:</b>' + [7, 30, 90].map(knopf).join("") +
+    '</div>';
+  if (awLaedt || awDaten === null) return h + '<div class="box leer">Lade die Fahrten der letzten ' + awTage + ' Tage …</div>';
+  if (awFehler) return h + '<div class="box leer">Laden hat nicht geklappt: ' + esc(awFehler) + '</div>';
+  const fahrten = awFahrten(awDaten), gr = {};
+  fahrten.forEach(x => { const k = x.tour + "|" + x.abfahrt; (gr[k] || (gr[k] = [])).push(x); });
+  const zeilen = Object.keys(gr).sort((a, b) => a.localeCompare(b, "de", { numeric: true })).map(k => {
+    const l = gr[k], [tour, abf] = k.split("|");
+    const d = schnitt(l.map(x => x.dauer)), st = schnitt(l.map(x => x.stopps));
+    const plan = /^\d{1,2}:\d{2}/.test(abf) ? Number(abf.split(":")[0]) * 60 + Number(abf.split(":")[1]) : null, los = schnitt(l.map(x => x.los));
+    const spaet = plan != null && los != null ? Math.round(los - plan) : null;
+    return [tourZelle(tour), abf ? abf + " Uhr" : "–", l.length,
+      H(uhr(los) + (spaet != null && Math.abs(spaet) >= 5 ? ' <span class="pill ' + (spaet > 15 ? "falsch" : spaet > 0 ? "offen" : "ok") + '">' + (spaet > 0 ? "+" : "") + spaet + ' Min.</span>' : "")),
+      uhr(schnitt(l.map(x => x.erster))), H("<b>" + uhr(schnitt(l.map(x => x.letzter))) + "</b>"), dauerTxt(d),
+      st == null ? "–" : st.toLocaleString("de-DE", { maximumFractionDigits: 1 }), d != null && st ? dauerTxt(d / st) : "–"];
+  });
+  const tageMitFahrt = new Set(fahrten.map(x => x.tag)).size;
+  return h + tabelle(["Tour", "Abfahrt", "Fahrten", "Ø losgefahren", "Ø erster Kunde", "Ø letzter Kunde", "Ø Tourdauer", "Ø Stopps", "Ø Zeit pro Stopp"], zeilen,
+      "Noch keine gefahrenen Touren in den letzten " + awTage + " Tagen. Die Auswertung füllt sich, sobald die Fahrer mit ScanDrive fahren.") +
+    '<p class="hinweis" style="margin-top:8px">' + fahrten.length + ' Fahrten an ' + tageMitFahrt + ' Tagen. „Losgefahren“ = letzter LS gepackt vor dem ersten Kunden (Abweichung zur geplanten Abfahrt in Minuten). ' +
+    '„Letzter Kunde“ = letzter Scan beim Kunden. Tourdauer = losgefahren bis letzter Kunde, ohne Rückfahrt. Zeit pro Stopp enthält die Fahrzeit zwischen den Kunden. Fahrten von Lager/Verkauf zählen nicht.</p>';
 }
 function tabelle(kopf, zeilen, leerText){
   if (!zeilen.length) return '<div class="box leer">' + esc(leerText) + '</div>';

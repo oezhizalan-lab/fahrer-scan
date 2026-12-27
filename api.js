@@ -246,6 +246,19 @@
     },
 
     // Scans im Zeitraum [von, bis) als ISO-Zeiten
+    // Nur die Scans, die für die Tour-Auswertung zählen (ohne Artikel-Scans), seitenweise
+    async bueroTourScans(token, vonIso, bisIso) {
+      const arten = ["beladen", "kunde", "uebergabe", "ls", "nicht_zugestellt"];
+      if (DEMO) return demoDb().scans.filter(s => s.zeit >= vonIso && s.zeit < bisIso && arten.indexOf(s.art) >= 0);
+      const alle = [];
+      for (let off = 0; off < 200000; off += 1000) {
+        const teil = await rest("scans?select=zeit,fahrer_id,art,tour,abfahrt,kundennummer,belegnummer,ergebnis&art=in.(" + arten.join(",") + ")&zeit=gte." + encodeURIComponent(vonIso) +
+          "&zeit=lt." + encodeURIComponent(bisIso) + "&order=zeit.asc&limit=1000&offset=" + off, token);
+        alle.push.apply(alle, teil);
+        if (teil.length < 1000) break;
+      }
+      return alle;
+    },
     async bueroScans(token, vonIso, bisIso) {
       if (DEMO) {
         return demoDb().scans.filter(s => s.zeit >= vonIso && s.zeit < bisIso)
