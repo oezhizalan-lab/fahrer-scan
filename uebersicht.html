@@ -216,7 +216,7 @@ async function laden(leise){
     try { lsPos = {}; ((await fsaApi.bueroLsPositionen(A.token, von, bis)) || []).forEach(x => { lsPos[String(x.beleg_norm || x.belegnummer || "").replace(/\D/g, "")] = x; }); } catch (e) { lsPos = {}; }
     checkins = ci || []; fahrzeugListe = fz || [];
     if (!geoLaeuft) fsaApi.bueroGeo(A.token).then(g => { geoBestand = g; }).catch(() => {});
-    scans = s; letzte = l; fahrerNamen = {}; f.forEach(x => fahrerNamen[x.id] = x.name);
+    scans = s; letzte = l; fahrerNamen = {}; packIds = {}; f.forEach(x => { fahrerNamen[x.id] = x.name; if (x.rolle === "lager" || x.rolle === "verkauf") packIds[x.id] = true; });
     // Kundenliste (für die PLZ der km-Schätzung) einmal im Hintergrund holen
     if (kundenBestand === null) { kundenBestand = undefined; fsaApi.bueroKunden(A.token).then(k => { kundenBestand = k; kacheln(); if (aktTab === "touren" || aktTab === "kundenliste") tab(aktTab); }).catch(() => { kundenBestand = null; }); }
   } catch(e) {
@@ -227,6 +227,14 @@ async function laden(leise){
   kacheln(); tab(aktTab);
 }
 const fn = id => fahrerNamen[id] || ("Fahrer " + id);
+let packIds = {};   // Zugänge "Lager" / "Verkauf": packen nur, fahren keine Tour
+const istPackId = id => !!packIds[id];
+// Wer hat den LS zuerst gepackt (z. B. Lager)? -> {fahrer_id, zeit}
+function packInfo(beleg){
+  let p = null;
+  scans.forEach(s => { if (s.art === "beladen" && s.belegnummer === beleg && istPackId(s.fahrer_id) && (!p || s.zeit < p.zeit)) p = s; });
+  return p;
+}
 const istProblem = s => s.ergebnis === "falsch" || s.art === "nicht_zugestellt" || (s.manuell && s.art === "kunde");
 
 // ---------- Ungefähre km (ohne GPS) ----------
@@ -259,6 +267,7 @@ function fahrten(){
   plzKarteBauen();
   const offen = {}, alle = [], wahl = {};
   scans.slice().sort((a,b)=>a.zeit<b.zeit?-1:1).forEach(s => {
+    if (istPackId(s.fahrer_id)) return;   // Lager / Verkauf fahren keine Tour
     const basis = lokalTag(s.zeit) + "|" + s.fahrer_id + "|" + tourKey(s.tour);
     if (s.art==="tourwahl") { if (!s.abfahrt && !wahl[basis]) wahl[basis] = s.zeit; if (s.abfahrt && offen[basis]) offen[basis].abfahrt = s.abfahrt; return; }
     if (s.art==="checkin") { if (offen[basis] && s.fahrzeug) offen[basis].fahrzeug = s.fahrzeug; return; }
@@ -554,7 +563,7 @@ function dbDetail(x, i, knoepfe){
   (x.scans || []).slice().sort((a, b) => a.zeit < b.zeit ? -1 : 1).forEach(s => {
     if (!s.belegnummer) return;
     const l = ls[s.belegnummer] || (ls[s.belegnummer] = { nr: s.belegnummer, kunde: "", status: "im Auto" });
-    if (s.art === "beladen") { l.kunde = s.kundenname || ("Kd " + s.kundennummer); l.gepackt = fn(s.fahrer_id) + " · " + zeitFmt(s.zeit); l.status = "im Auto"; l.geliefert = null; }
+    if (s.art === "beladen") { const pk = packInfo(s.belegnummer); l.kunde = s.kundenname || ("Kd " + s.kundennummer); l.gepackt = pk ? fn(pk.fahrer_id) + " · " + zeitFmt(pk.zeit) : fn(s.fahrer_id) + " · " + zeitFmt(s.zeit); l.status = "im Auto"; l.geliefert = null; }
     if (s.art === "ausgeladen") l.status = "entfernt";
     if (s.art === "ls" && s.ergebnis === "ok") { l.geliefert = fn(s.fahrer_id) + " · " + zeitFmt(s.zeit); l.status = "zugestellt"; }
     if (s.art === "nicht_zugestellt") { l.status = "nicht zugestellt"; l.grund = s.grund; }
@@ -705,7 +714,7 @@ function kacheln(){
   const ls = scans.filter(s=>s.art==="ls"&&s.ergebnis==="ok").length;
   const kunden = new Set(scans.filter(s=>s.art==="kunde"||s.art==="uebergabe").map(s=>s.fahrer_id+"|"+s.kundennummer+"|"+lokalTag(s.zeit))).size;
   const probl = scans.filter(s=>s.ergebnis==="falsch"||s.art==="nicht_zugestellt").length;
-  const fahrer = new Set(scans.map(s=>s.fahrer_id)).size;
+  const fahrer = new Set(scans.filter(s => !istPackId(s.fahrer_id)).map(s=>s.fahrer_id)).size;
   $("kacheln").innerHTML = [["LS zugestellt",ls],["Kundenstopps",kunden],["Probleme",probl],["Fahrer aktiv",fahrer],["km gefahren (laut Fahrer)", tachoImZeitraum().summe.toLocaleString("de-DE")],["Auffällige Zeiten",auffaellig().length]]
     .map(([w,z])=>`<div class="kachel"><div class="zahl">${z}</div><div class="was">${w}</div></div>`).join("");
 }
@@ -806,6 +815,7 @@ function lieferscheine(){
     const eigen = !(s.art === "ls" && s.ergebnis === "falsch");   // Falschscan trägt den besuchten Kunden, nicht den des LS
     if (eigen && s.kundenname) x.name = s.kundenname;
     if (eigen && s.kundennummer) x.kd = s.kundennummer;
+    if (s.art === "beladen" && istPackId(s.fahrer_id)) { if (!x.packFahrer) { x.packFahrer = s.fahrer_id; x.packZeit = s.zeit; } if (!x.status || x.status === "ausgeladen") x.status = "gepackt"; return; }
     if (s.art === "beladen")   { x.ladeFahrer = s.fahrer_id; x.ladeZeit = s.zeit; x.tour = s.tour; x.abfahrt = s.abfahrt; x.status = "geladen";
                                  x.zuFahrer = x.zuZeit = x.ausFahrer = x.ausZeit = x.grund = null; }
     if (s.art === "ausgeladen"){ x.ausFahrer = s.fahrer_id; x.ausZeit = s.zeit; x.status = "ausgeladen"; }
@@ -814,12 +824,13 @@ function lieferscheine(){
     if (s.art === "nicht_zugestellt") { x.zuFahrer = s.fahrer_id; x.zuZeit = s.zeit; x.status = "nicht"; x.grund = s.grund; }
   });
   const suche = (window._lss||"").toLowerCase();
-  const l = Object.values(g).filter(x => !suche || (x.beleg+" "+(x.name||"")+" "+(x.kd||"")+" "+fn(x.ladeFahrer)).toLowerCase().includes(suche))
-                            .sort((a,b)=>(a.ladeZeit||a.zuZeit||"")<(b.ladeZeit||b.zuZeit||"")?1:-1);
-  const pill = { geladen:'<span class="pill offen">Im Auto</span>', zugestellt:'<span class="pill ok">Zugestellt</span>',
+  const l = Object.values(g).filter(x => !suche || (x.beleg+" "+(x.name||"")+" "+(x.kd||"")+" "+fn(x.ladeFahrer)+" "+(x.packFahrer?fn(x.packFahrer):"")).toLowerCase().includes(suche))
+                            .sort((a,b)=>(a.ladeZeit||a.packZeit||a.zuZeit||"")<(b.ladeZeit||b.packZeit||b.zuZeit||"")?1:-1);
+  const pill = { gepackt:'<span class="pill grau">Gepackt, noch nicht im Auto</span>', geladen:'<span class="pill offen">Im Auto</span>', zugestellt:'<span class="pill ok">Zugestellt</span>',
                  nicht:'<span class="pill falsch">Nicht zugestellt</span>', ausgeladen:'<span class="pill grau">Wieder entfernt</span>', "":'<span class="pill grau">nur beim Kunden gescannt</span>' };
   const z = l.map(x => [x.beleg, (x.name||"") + (x.kd?" ("+x.kd+")":""),
-    x.ladeFahrer ? fn(x.ladeFahrer) : "–", x.ladeZeit ? vollFmt(x.ladeZeit) : "–", tourZelle(x.tour), x.abfahrt ? x.abfahrt + " Uhr" : "–",
+    x.packFahrer ? fn(x.packFahrer) + (x.ladeFahrer ? " → Auto: " + fn(x.ladeFahrer) : "") : x.ladeFahrer ? fn(x.ladeFahrer) : "–",
+    x.packZeit ? vollFmt(x.packZeit) : x.ladeZeit ? vollFmt(x.ladeZeit) : "–", tourZelle(x.tour), x.abfahrt ? x.abfahrt + " Uhr" : "–",
     H(pill[x.status] + (x.falsch ? ' <span class="pill falsch">'+x.falsch+'× falsch gescannt</span>' : "")),
     x.zuFahrer ? fn(x.zuFahrer) + (x.ladeFahrer && x.zuFahrer !== x.ladeFahrer ? " ⚠" : "") : (x.ausFahrer ? "entfernt von " + fn(x.ausFahrer) : "–"),
     x.zuZeit ? vollFmt(x.zuZeit) : (x.ausZeit ? vollFmt(x.ausZeit) : "–"), x.grund || "", artikelZelle(x.beleg)]);

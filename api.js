@@ -4,12 +4,13 @@
   const DEMO = !C.SUPABASE_URL || !C.SUPABASE_ANON_KEY;
   const DEMO_KEY = "fsa_demo_db";
   const DEMO_FAHRER = ["Axel Tiefmann", "Denis Hedrich", "Dieter", "Hans Joachim Klein", "Klaus Bellmann",
-    "Max Bellmann", "Peer Jessen", "Sascha Ostendorf"].map((n, i) => ({ id: i + 1, name: n }));
+    "Max Bellmann", "Peer Jessen", "Sascha Ostendorf"].map((n, i) => ({ id: i + 1, name: n, rolle: "fahrer" }))
+    .concat([{ id: 101, name: "Lager", rolle: "lager" }, { id: 102, name: "Verkauf", rolle: "verkauf" }]);
   // Demo: alle Fahrer haben den Startcode 1234 und legen danach ein eigenes Passwort fest.
   function demoPw() {
     try { return JSON.parse(localStorage.getItem("fsa_demo_pw")) || {}; } catch (e) { return {}; }
   }
-  function demoEintrag(id) { return demoPw()[id] || { pw: "1234", muss: true }; }
+  function demoEintrag(id) { return id > 100 ? { pw: "", muss: false } : (demoPw()[id] || { pw: "1234", muss: true }); }
 
   // Demo-Kundenliste: Kunden und Nummern aus der Touren-Änderungsliste, ohne Straßen.
   // PLZ für die km-Schätzung. KFZ Technik Lorenz (Süd) zeigt die Warnung „falsche Tour“.
@@ -124,7 +125,8 @@
         const ls = demoLs()[String(beleg).replace(/\D/g, "")];
         if (!ls) return null;
         const gel = demoDb().scans.filter(s => s.art === "ean_lernen");
-        return Object.assign({}, ls, { positionen: ls.positionen.map(p => Object.assign({}, p, {
+        const gepr = demoDb().scans.some(s => (s.art === "artikel" || s.art === "artikel_grund") && String(s.belegnummer).replace(/\D/g, "") === String(beleg).replace(/\D/g, ""));
+        return Object.assign({}, ls, { geprueft: gepr, positionen: ls.positionen.map(p => Object.assign({}, p, {
           eans: Array.from(new Set((p.eans || []).concat(gel.filter(g => (g.artikel || "").split("|")[1] && normNr((g.artikel || "").split("|")[1]) === p.nummer_norm).map(g => g.ean)))) })) });
       }
       return rpc("ls_positionen", { p_id: id, p_pin: pin, p_beleg: String(beleg) });
@@ -266,7 +268,8 @@
 
     async bueroFahrer(token) {
       if (DEMO) return DEMO_FAHRER;
-      return rest("fahrer?select=id,name", token);
+      try { return await rest("fahrer?select=id,name,rolle", token); }
+      catch (e) { return rest("fahrer?select=id,name", token); }   // vor der Erweiterung um Pack-Zugänge
     }
   };
 })();

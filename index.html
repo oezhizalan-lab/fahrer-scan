@@ -225,7 +225,7 @@ label{font-size:15px;color:#374151;font-weight:600}
       </button>
       <button id="btn-sc-zweit" class="btn dark-btn"></button>
     </div>
-    <button class="btn dark-btn" style="min-height:52px" onclick="scanZurueck()">Zurück zur Tour</button>
+    <button class="btn dark-btn" id="btn-sc-zurueck" style="min-height:52px" onclick="scanZurueck()">Zurück zur Tour</button>
   </div>
 </section>
 
@@ -459,11 +459,17 @@ async function zeigeLogin(){
   try { fahrer = await fsaApi.fahrerListe(); save("fsa_fahrer_cache", fahrer); $("login-fehler").textContent=""; }
   catch(e){ $("login-fehler").textContent = "Kein Netz. Es wird die zuletzt bekannte Fahrerliste gezeigt."; }
   $("fahrerliste").innerHTML = fahrer.map(f =>
-    `<button class="wahl" onclick="fahrerWahl(${f.id})">${esc(f.name)}${f.muss_aendern?'<small>erstes Anmelden</small>':''}</button>`).join("")
+    `<button class="wahl" onclick="fahrerWahl(${f.id})">${esc(f.name)}${istPackRolle(f) ? '<small>nur packen · ohne Code</small>' : f.muss_aendern?'<small>erstes Anmelden</small>':''}</button>`).join("")
     || '<p class="muted">Noch keine Fahrer angelegt.</p>';
 }
-function fahrerWahl(id){
+function istPackRolle(f){ return !!f && (f.rolle === "lager" || f.rolle === "verkauf"); }
+function istPacker(){ return istPackRolle(S); }
+async function fahrerWahl(id){
   gewaehlt = fahrer.find(f=>f.id===id);
+  if (istPackRolle(gewaehlt)) {   // Lager / Verkauf: ohne Code
+    try { if (!(await fsaApi.pinPruefen(gewaehlt.id, ""))) { toast("Anmelden hat nicht geklappt."); return; } } catch (e) { if (e.status) { toast(e.message); return; } }
+    return anmeldenFertig(gewaehlt, "");
+  }
   const neu = gewaehlt.muss_aendern === true;
   $("pw-titel").textContent = "Hallo " + gewaehlt.name;
   $("pw-text").textContent = neu ? "Du meldest dich zum ersten Mal an. Gib den Startcode ein, den du vom Büro bekommen hast." : "Gib deinen 4-stelligen Code ein.";
@@ -488,8 +494,10 @@ async function offlinePruefen(id, pw){
   return (await pwHash(id, pw, m.salz)) === m.h;
 }
 function anmeldenFertig(f, pw){
-  S = { id:f.id, name:f.name, pin:pw, tour:null, tourDatum:null }; save("fsa_session", S);
-  senden(); kundenLaden(); zeigeTourwahl();
+  S = { id:f.id, name:f.name, pin:pw, tour:null, tourDatum:null, rolle:f.rolle || "fahrer" }; save("fsa_session", S);
+  senden(); kundenLaden();
+  if (istPacker()) return zeigeHome();
+  zeigeTourwahl();
 }
 async function passwortOk(){
   const pw = $("pw1").value, f = gewaehlt;
@@ -603,6 +611,8 @@ function adresse(x){
 }
 function zeigeHome(){
   if (!S) return zeigeLogin();
+  if (istPacker()) return packerHome();
+  if (L && L.packer) { L = load("fsa_ladung_fahrer", null); localStorage.removeItem("fsa_ladung_fahrer"); if (L) save("fsa_ladung", L); else localStorage.removeItem("fsa_ladung"); }
   if (S.tourDatum !== heute() || !S.tour) return zeigeTourwahl();
   if (S.fzDatum !== heute()) return zeigeFahrzeugwahl();
   if (!L) { L = { tour:S.tour, datum:heute(), ls:{}, reihe:[] }; save("fsa_ladung", L); }
@@ -664,16 +674,27 @@ function routeHinweis(){
   return true;
 }
 
+// ---------- Lager / Verkauf: nur packen ----------
+async function packerHome(){
+  if (L && !L.packer) save("fsa_ladung_fahrer", L);   // Ladung eines Fahrers auf diesem Handy aufheben
+  if (!L || L.packer !== S.id || L.datum !== heute()) { L = { tour:null, datum:heute(), ls:{}, reihe:[], packer:S.id }; save("fsa_ladung", L); }
+  zeige("s-scan");
+  await scannerNeu("beladen");
+}
+function packerInfo(){ return "Heute gepackt: " + Object.keys(L.ls || {}).length + " LS. Einfach nacheinander scannen."; }
+
 // ---------- Scanner ----------
 // Oben im Scanner groß: für welche Tour und Abfahrt gerade gescannt wird
 function scanKopf(){
   const k = $("sc-kopf"); if (!k || !S) return;
+  if (istPacker()) { k.style.background = "#374151"; k.innerHTML = esc(S.name) + ' <span style="font-weight:600;font-size:16px;opacity:.95">· nur packen</span>'; return; }
   k.style.background = tourFarbe(S.tour);
   const ab = L && L.abfahrt ? parseInt(L.abfahrt, 10) + "-Uhr-Tour" : "Abfahrt beim ersten LS";
   k.innerHTML = esc(S.tour || "") + ' <span style="font-weight:600;font-size:16px;opacity:.95">· ' + esc(ab) + '</span>';
 }
 function scannerSeite(modus){
   scanModus = modus;
+  if ($("btn-sc-zurueck")) $("btn-sc-zurueck").style.display = istPacker() && modus !== "artikel" ? "none" : "";
   if (modus !== "artikel") { aktArt = null; $("art-box").style.display = "none"; $("sc-info").style.display = ""; }
   $("manuell").style.display = "none";
   scanKopf();
@@ -687,6 +708,12 @@ function scannerSeite(modus){
     $("sc-info").textContent = offeneLs().length + " LS im Auto. Einfach nacheinander scannen.";
     $("btn-sc-zweit").textContent = "Fertig mit Packen";
     $("btn-sc-zweit").onclick = zeigeHome;
+    if (istPacker()) {
+      $("sc-schritt").textContent = "Zugang " + S.name;
+      $("sc-info").textContent = packerInfo();
+      $("btn-sc-zweit").textContent = "Abmelden";
+      $("btn-sc-zweit").onclick = abmelden;
+    }
   } else if (modus === "kunde") {
     $("sc-schritt").textContent = "Schritt 1 von 2";
     $("sc-titel").textContent = "Kunden-QR scannen";
@@ -787,7 +814,7 @@ async function einladen(c){
   if (L.ls[c.beleg]) { vib(60); toast("LS " + c.beleg + " ist schon gepackt."); return; }
   // Abfahrt automatisch: beim ersten LS, und neu, wenn das Auto leer ist und die nächste Abfahrt dran ist
   const manuell = L.abfahrtManuell && (Date.now() - L.abfahrtManuell) < 90*60000;
-  if (!L.abfahrt || (!offeneLs().length && !manuell)) {
+  if (!istPacker() && (!L.abfahrt || (!offeneLs().length && !manuell))) {
     const a = await abfahrtBestimmen();
     if (L.ls[c.beleg]) return;
     if (a !== L.abfahrt) { L.abfahrt = a; save("fsa_ladung", L); toast("Abfahrt " + a + " Uhr", 2000); }
@@ -796,19 +823,20 @@ async function einladen(c){
   const kt = tourenAus(c.tour);
   // Insel-LS gehen über die Übergabe in Niebüll: auf den NF-Touren keine Tour-Warnung
   const inselUeberNF = c.insel && /^NF/.test(tourKey(S.tour));
-  if (kt.length && S.tour && !inselUeberNF && kt.indexOf(tourKey(S.tour)) < 0) {
+  if (!istPacker() && kt.length && S.tour && !inselUeberNF && kt.indexOf(tourKey(S.tour)) < 0) {
     vib([200,100,200]);
     if (!(await frage("Achtung: LS " + c.beleg + " (" + (c.name||c.kd) + ") gehört zu " + (/^\s*tour/i.test(c.tour) ? c.tour.trim() : "Tour " + c.tour) + ".\nDu fährst " + S.tour + ".\n\nTrotzdem packen?", "Trotzdem packen", "Nicht packen"))) return;
     if (L.ls[c.beleg]) return;
   }
   // Bekommt der Kunde diese Abfahrt überhaupt? (z. B. "ab 10 H", "nur 10 Uhr", "ohne 7:00 Uhr")
   const erlaubt = erlaubteAbfahrten(c.tour, S.tour);
-  if (erlaubt.length && L.abfahrt && erlaubt.indexOf(parseInt(L.abfahrt, 10)) < 0) {
+  if (!istPacker() && erlaubt.length && L.abfahrt && erlaubt.indexOf(parseInt(L.abfahrt, 10)) < 0) {
     vib([200,100,200]);
     if (!(await frage("Achtung: " + (c.name||("Kd-Nr. " + c.kd)) + " wird laut Abisco nur zu diesen Abfahrten beliefert: " + erlaubt.map(h => h + ":00").join(", ") + " Uhr (" + c.tour + ").\nDu fährst die " + L.abfahrt + "-Uhr-Tour.\n\nTrotzdem packen?", "Trotzdem packen", "Nicht packen"))) return;
     if (L.ls[c.beleg]) return;
   }
   L.ls[c.beleg] = Object.assign({}, c, { status:"geladen", geladen:new Date().toISOString() });
+  L.letzterLs = c.beleg;
   const k = gruppenKey(c); if (L.reihe.indexOf(k) < 0) L.reihe.push(k);
   autoSortieren();
   save("fsa_ladung", L);
@@ -817,12 +845,13 @@ async function einladen(c){
   if (c.unbekannt && !Object.keys(KUNDEN).length) toast("Gepackt. Die Kundenliste fehlt noch auf diesem Handy – bitte mit Netz neu anmelden.", 3500);
   else if (c.unbekannt) toast("Gepackt. Kd-Nr. " + c.kd + " fehlt in der Kundenliste – bitte im Büro melden.", 3000);
   else toast("✓ " + c.name + " gepackt", 1500);
-  $("sc-info").textContent = offeneLs().length + " LS im Auto. Einfach nacheinander scannen.";
+  $("sc-info").textContent = istPacker() ? packerInfo() : offeneLs().length + " LS im Auto. Einfach nacheinander scannen.";
   artikelHolen(c.beleg, false);
 }
 
 // ---------- Artikel prüfen (Positionen aus dem Abisco-LS, eingelesen vom Leseprogramm) ----------
 let aktArt = null;
+artikelHolen.versuche = {};
 const GRUENDE = ["Fehlbestand", "Leerer Inhalt", "Altteil", "Sonstiges"];
 function artZustand(beleg){ L.art = L.art || {}; return L.art[beleg] || (L.art[beleg] = { gez:{}, grund:{} }); }
 function posFertig(a, p){ return (a.gez[p.pos] || 0) >= Number(p.menge || 1) || !!a.grund[p.pos]; }
@@ -836,10 +865,20 @@ async function artikelHolen(beleg, ausListe){
     try { d = await fsaApi.lsPositionen(S.id, S.pin, beleg); }
     catch (e) { if (ausListe) toast("Artikel konnten nicht geladen werden (kein Netz?)."); return; }
   }
-  if (!d || !d.positionen || !d.positionen.length) { if (ausListe) toast("Für LS " + beleg + " sind noch keine Artikel da."); return; }
+  if (!d || !d.positionen || !d.positionen.length) {
+    if (ausListe) { toast("Für LS " + beleg + " sind noch keine Artikel da."); return; }
+    // LS kam gerade erst aus dem Drucker: das Leseprogramm braucht ein paar Sekunden -> bis zu 60 s nachfragen
+    const n = (artikelHolen.versuche[beleg] || 0) + 1; artikelHolen.versuche[beleg] = n;
+    if (d === null && n <= 20 && L.ls[beleg]) {
+      if (n === 1) toast("Artikel für LS " + beleg + " kommen gleich …", 1800);
+      setTimeout(() => { if (L.letzterLs === beleg && scanModus === "beladen" && !aktArt) artikelHolen(beleg, false); }, 3000);
+    }
+    return;
+  }
   if (!L.ls[beleg]) return;
   const a = artZustand(beleg); a.daten = d; save("fsa_ladung", L);
   if (ausListe) { await scannerNeu("beladen"); artikelOeffnen(beleg); return; }
+  if (d.geprueft && !(a0 && a0.daten)) { toast("Artikel für LS " + beleg + " wurden schon beim Packen geprüft.", 2000); return; }
   // nur öffnen, wenn der Fahrer noch beim Packen ist und keine andere Prüfung offen ist
   if (scanModus === "beladen" && $("s-scan").classList.contains("on") && !aktArt) artikelOeffnen(beleg);
 }
