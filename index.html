@@ -64,7 +64,7 @@ label{font-size:15px;color:#374151;font-weight:600}
 .hinweis{background:#fef3c7;color:#78350f;border-radius:16px;padding:14px 16px;font-weight:600}
 .zwei{display:flex;gap:10px}.zwei>div{flex:1;background:#fff;border-radius:14px;padding:12px;border:2px solid #15803d}
 .zwei>div.falsch{border-color:#b91c1c}
-.toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:#111827;color:#fff;padding:14px 18px;border-radius:14px;font-size:17px;font-weight:600;max-width:90%;text-align:center;display:none;z-index:9;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.toast{white-space:pre-line;position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:#111827;color:#fff;padding:14px 18px;border-radius:14px;font-size:17px;font-weight:600;max-width:90%;text-align:center;display:none;z-index:9;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .banner{background:#fef3c7;color:#78350f;padding:12px 16px;border-radius:12px;font-weight:600}
 .dlg-bg{position:fixed;inset:0;background:rgba(17,24,39,.6);display:none;align-items:flex-end;justify-content:center;z-index:20;padding:16px}
 .dlg{background:#fff;border-radius:20px;padding:20px;max-width:480px;width:100%;display:flex;flex-direction:column;gap:12px;color:#111827}
@@ -378,6 +378,18 @@ function ladungAuffrischen(){
 }
 function kunde(kd){ return KUNDEN[String(kd||"").trim()] || null; }
 
+// ---------- Neue Kunden ohne QR-Aufkleber ----------
+// Hinweis "Noch keinen QR-Code erhalten!" bis der Kunden-QR einmal gescannt wurde. Box-Kunden bekommen den Aufkleber vorab in die Kiste.
+let QR_OK = load("fsa_qr_ok", {});
+function istBoxKunde(h){ return /^\s*box\b/i.test(h || "") || /^\s*(angeln|nf|süd)\s*\d+\b/i.test(h || ""); }
+function brauchtQr(kd){
+  kd = String(kd || "").trim(); const k = kunde(kd);
+  if (!k || !k.name || k.qr !== false || QR_OK[kd]) return false;        // qr fehlt (alte Liste) = kein Hinweis
+  if (istBoxKunde(k.hinweis) || /abholer/i.test((k.hinweis || "") + " " + (k.tour || ""))) return false;
+  return true;
+}
+const QR_TEXT = "Noch keinen QR-Code erhalten!";
+
 // ---------- Codes lesen ----------
 // LS:       CA|LS|[BLGNR]|[KNR]|[BLGD]|[BLGZC]   (Abisco: QR-Code für Drittlösungen)
 // Kunde:    CA|KD|Kundennummer|Name               (Aufkleber am Eingang)
@@ -649,7 +661,7 @@ function zeigeHome(){
       : x.offen + " LS im Auto" + (x.ort ? " · " + x.ort : "");
     return `<div class="stopp ${jetzt?"jetzt":""}">
       <span class="punkt" style="background:${x.fertig?"#15803d":(jetzt?"#1d4ed8":"#6b7280")}">${x.fertig?"✓":nr}</span>
-      <div class="txt" role="button" tabindex="0" style="cursor:pointer" onclick="zeigeStopp(${esc(JSON.stringify(x.key))})"><span class="name">${esc(x.name)}</span><span class="info">${esc(info)}</span>${x.hinweis && !x.fertig ? `<span class="info" style="color:#92400e;font-weight:600">Hinweis: ${esc(x.hinweis)}</span>` : ""}</div>${pfeile}</div>`;
+      <div class="txt" role="button" tabindex="0" style="cursor:pointer" onclick="zeigeStopp(${esc(JSON.stringify(x.key))})"><span class="name">${esc(x.name)}</span><span class="info">${esc(info)}</span>${x.hinweis && !x.fertig ? `<span class="info" style="color:#92400e;font-weight:600">Hinweis: ${esc(x.hinweis)}</span>` : ""}${!x.fertig && x.key !== "UE" && brauchtQr(x.key) ? `<span class="info" style="color:#b91c1c;font-weight:700">⚠ ${QR_TEXT} Aufkleber mitnehmen.</span>` : ""}</div>${pfeile}</div>`;
   }).join("");
   syncAnzeige();
   zeige("s-home");
@@ -867,6 +879,7 @@ async function einladen(c){
   vib(60);
   if (c.unbekannt && !Object.keys(KUNDEN).length) toast("Gepackt. Die Kundenliste fehlt noch auf diesem Handy – bitte mit Netz neu anmelden.", 3500);
   else if (c.unbekannt) toast("Gepackt. Kd-Nr. " + c.kd + " fehlt in der Kundenliste – bitte im Büro melden.", 3000);
+  else if (brauchtQr(c.kd)) { vib([120,80,120]); toast("✓ " + c.name + " gepackt\n⚠ " + QR_TEXT + "\nQR-Aufkleber aus dem Stapel mitnehmen.", 4500); }
   else toast("✓ " + c.name + " gepackt", 1500);
   $("sc-info").textContent = istPacker() ? packerInfo() : offeneLs().length + " LS im Auto. Einfach nacheinander scannen.";
   artikelHolen(c.beleg, false);
@@ -895,7 +908,7 @@ async function artikelHolen(beleg, ausListe){
     // LS kam gerade erst aus dem Drucker: das Leseprogramm braucht ein paar Sekunden -> bis zu 60 s nachfragen
     const n = (artikelHolen.versuche[beleg] || 0) + 1; artikelHolen.versuche[beleg] = n;
     if (d === null && n <= 20 && L.ls[beleg]) {
-      if (n === 1) toast("Artikel für LS " + beleg + " kommen gleich …", 1800);
+      if (n === 1) toast("Artikel für LS " + beleg + " kommen gleich …" + (L.ls[beleg] && brauchtQr(L.ls[beleg].kd) ? "\n⚠ " + QR_TEXT + "\nQR-Aufkleber aus dem Stapel mitnehmen." : ""), L.ls[beleg] && brauchtQr(L.ls[beleg].kd) ? 4500 : 1800);
       setTimeout(() => { if (L.letzterLs === beleg && scanModus === "beladen" && !aktArt) artikelHolen(beleg, false); }, 3000);
     }
     return;
@@ -922,7 +935,9 @@ function artikelZeichnen(){
   const a = L.art && L.art[aktArt]; if (!a || !a.daten) return;
   const pos = warePos(a.daten).slice().sort((x, y) => (x.lagerort || "~").localeCompare(y.lagerort || "~", "de", { numeric:true }) || x.pos - y.pos);
   const fertig = pos.filter(p => posFertig(a, p)).length;
-  $("art-box").innerHTML = '<div class="art-kopf"><span>Kartons scannen – jeder Scan zählt 1</span><b>' + fertig + ' / ' + pos.length + ' ✓</b></div>' +
+  const lsx = L.ls[aktArt], qrFehlt = lsx && brauchtQr(lsx.kd);
+  $("art-box").innerHTML = (qrFehlt ? '<div style="background:#b91c1c;color:#fff;border-radius:12px;padding:10px 14px;font-weight:700;font-size:16px">⚠ ' + QR_TEXT + '<br><span style="font-weight:600;font-size:15px">' + esc(lsx.name || ("Kd-Nr. " + lsx.kd)) + ': QR-Aufkleber aus dem Stapel mitnehmen.</span></div>' : "") +
+    '<div class="art-kopf"><span>Kartons scannen – jeder Scan zählt 1</span><b>' + fertig + ' / ' + pos.length + ' ✓</b></div>' +
     '<button class="btn btn-line" style="min-height:40px;font-size:15px;align-self:flex-start" onclick="ausladen(' + esc(JSON.stringify(aktArt)) + ')">LS wieder entfernen</button>' +
     pos.map(p => {
       const g = a.gez[p.pos] || 0, m = Number(p.menge || 1), gr = a.grund[p.pos];
@@ -1044,6 +1059,7 @@ function kundeErkannt(c){
   const g = gruppen().find(x => x.key === (c.typ==="UE" ? "UE" : c.kd));
   aktKunde = { key: c.typ==="UE" ? "UE" : c.kd, kd:c.kd, typ:c.typ, manuell:false,
                name: c.name || (g && g.name) || ("Kunde " + c.kd) };
+  if (c.typ === "KD") { QR_OK[String(c.kd).trim()] = true; save("fsa_qr_ok", QR_OK); }
   merke({ art: c.typ==="UE" ? "uebergabe" : "kunde", kundennummer:c.kd, kundenname:aktKunde.name, plz: c.typ==="UE" ? (C.UEBERGABE && C.UEBERGABE.plz || "25899") : (c.plz || aktKunde.plz || "") });
   vib(60);
   scannerNeu("ls");
@@ -1252,7 +1268,7 @@ function zeigeStopp(key){
   const g = gruppen().find(x => x.key === key);
   if (!g) return zeigeHome();
   $("st-name").textContent = g.name;
-  $("st-info").textContent = [g.ort, g.hinweis ? "Hinweis: " + g.hinweis : ""].filter(Boolean).join(" · ");
+  $("st-info").textContent = [g.ort, g.hinweis ? "Hinweis: " + g.hinweis : "", key !== "UE" && brauchtQr(key) ? "⚠ " + QR_TEXT + " Aufkleber anbringen und dann scannen." : ""].filter(Boolean).join(" · ");
   const txt = { geladen:"im Auto", zugestellt:"zugestellt", nicht:"Problem gemeldet" };
   $("st-liste").innerHTML = g.ls.map(l => `<div class="ende-ls">
       <div><b>LS ${esc(l.beleg)}</b><div class="muted">${esc(txt[l.status]||l.status)}${l.insel ? " · " + esc(l.name || "") : ""}</div></div>

@@ -344,6 +344,53 @@ function gefahrenZelle(x){
   return H((x.gefahren < 0 ? '<span class="pill falsch">' : x.gefahren > 800 ? '<span class="pill offen">' : '<span>') + x.gefahren.toLocaleString("de-DE") + " km</span>" +
     (x.bisTag && x.bisTag !== naechsterTag(x.tag) ? ' <span class="hinweis">(bis ' + esc(x.bisTag.split("-").reverse().slice(0,2).join(".")) + '.)</span>' : ""));
 }
+// ---------- TÜV und Inspektion ----------
+// Warnung 4 Wochen vor Ablauf des TÜV-Monats bzw. 1.000 km vor der Inspektion.
+function aktKm(name){ const l = tachoTage().filter(x => x.fahrzeug === name); return l.length ? l[l.length-1].km : null; }
+function tuevEnde(d){ if (!d) return null; const [y,m] = String(d).slice(0,7).split("-").map(Number); return new Date(y, m, 0, 23, 59, 59); }
+function monatFmt(d){ if (!d) return ""; const [y,m] = String(d).slice(0,7).split("-"); return m + "/" + y; }
+function wartung(f){
+  const r = [], ende = tuevEnde(f.tuev_bis);
+  if (ende) {
+    const tage = Math.floor((ende - Date.now()) / 86400000);
+    r.push({ was:"TÜV", stufe: tage < 0 ? "falsch" : tage <= 28 ? "offen" : "ok",
+      text: tage < 0 ? "TÜV abgelaufen (" + monatFmt(f.tuev_bis) + ")" : "TÜV bis " + monatFmt(f.tuev_bis) + (tage <= 28 ? " – noch " + tage + " Tage" : "") });
+  }
+  if (f.inspektion_km != null) {
+    const km = aktKm(f.name);
+    if (km == null) r.push({ was:"Inspektion", stufe:"grau", text:"Inspektion bei " + kmFmt(f.inspektion_km) + " (noch kein km-Stand)" });
+    else {
+      const rest = f.inspektion_km - km;
+      r.push({ was:"Inspektion", stufe: rest < 0 ? "falsch" : rest <= 1000 ? "offen" : "ok",
+        text: rest < 0 ? "Inspektion überfällig (" + Math.abs(rest).toLocaleString("de-DE") + " km drüber)" : "Inspektion in " + rest.toLocaleString("de-DE") + " km" });
+    }
+  }
+  return r;
+}
+function wartungZelle(f){
+  if (!f) return "–";
+  const w = wartung(f);
+  if (!w.length) return H('<span class="hinweis">nicht eingetragen</span>');
+  return H(w.map(x => '<span class="pill ' + x.stufe + '" style="margin:1px 4px 1px 0">' + esc(x.text) + '</span>').join(""));
+}
+function wartungFaellig(){
+  const l = [];
+  fahrzeugListe.filter(f => f.aktiv).forEach(f => wartung(f).forEach(x => { if (x.stufe === "offen" || x.stufe === "falsch") l.push({ f:f.name, x:x }); }));
+  return l;
+}
+function wartungBanner(){
+  const l = wartungFaellig(); if (!l.length) return "";
+  const rot = l.some(e => e.x.stufe === "falsch");
+  return '<button class="box" onclick="window._fz=null;tab(\'fahrzeuge\')" style="width:100%;text-align:left;cursor:pointer;padding:12px 16px;margin-bottom:12px;border:1px solid ' + (rot ? '#ef4444' : '#f59e0b') + ';background:' + (rot ? 'rgba(239,68,68,.12)' : 'rgba(245,158,11,.12)') + ';color:inherit;font:inherit">' +
+    '🔧 <b>Fahrzeug' + (l.length > 1 ? 'e' : '') + ' bald fällig:</b> ' + esc(l.map(e => e.f + " – " + e.x.text).join(" · ")) + ' <span style="opacity:.8">› ansehen</span></button>';
+}
+async function wartungSpeichern(id){
+  let t = $("fzt" + id).value.trim(); const i = $("fzi" + id).value.replace(/[^0-9]/g, "");
+  const mm = t.match(/^(\d{1,2})[./-](\d{4})$/); if (mm) t = mm[2] + "-" + mm[1].padStart(2, "0");   // Browser ohne Monatsfeld: "09/2027"
+  if (t && !/^\d{4}-\d{2}$/.test(t)) { alert("TÜV bitte als Monat/Jahr eingeben, z. B. 09/2027."); return; }
+  try { await fsaApi.bueroWartungSpeichern(A.token, id, t ? t + "-01" : null, i ? Number(i) : null); fahrzeugListe = await fsaApi.bueroFahrzeuge(A.token); tab("fahrzeuge"); }
+  catch (e) { alert("Speichern hat nicht geklappt: " + e.message); }
+}
 function fahrzeugeTab(){
   if (window._fz) return fahrzeugDetail(window._fz);
   const alle = tachoTage(), { tage, summe } = tachoImZeitraum();
@@ -353,20 +400,25 @@ function fahrzeugeTab(){
     const f = fahrzeugListe.find(v => v.name === n);
     return [H('<a href="#" onclick="fahrzeugOeffnen(' + esc(JSON.stringify(n)) + ');return false"><b>' + esc(n) + '</b></a>' + (f && !f.aktiv ? ' <span class="pill grau">inaktiv</span>' : "")),
       letzt ? kmFmt(letzt.km) : "–", letzt ? tagFmt(letzt.zeit) + " · " + fn(letzt.fahrer) : "–",
-      imZ.reduce((s,x) => s + (x.gefahren > 0 ? x.gefahren : 0), 0).toLocaleString("de-DE") + " km", imZ.length];
+      imZ.reduce((s,x) => s + (x.gefahren > 0 ? x.gefahren : 0), 0).toLocaleString("de-DE") + " km", imZ.length, wartungZelle(f)];
   });
   const liste = fahrzeugListe.map(f => '<div style="display:flex;gap:8px;align-items:center;margin:4px 0">' +
       '<input class="btn" style="min-width:220px" id="fzn' + f.id + '" value="' + esc(f.name) + '">' +
       '<label class="hinweis"><input type="checkbox" id="fza' + f.id + '"' + (f.aktiv ? " checked" : "") + '> aktiv</label>' +
-      '<button class="btn" onclick="fahrzeugSpeichern(' + f.id + ')">Speichern</button></div>').join("");
+      '<button class="btn" onclick="fahrzeugSpeichern(' + f.id + ')">Speichern</button></div>' +
+      '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px 0;padding-left:4px">' +
+      '<label class="hinweis">TÜV bis <input class="btn" type="month" id="fzt' + f.id + '" value="' + esc(f.tuev_bis ? String(f.tuev_bis).slice(0,7) : "") + '"></label>' +
+      '<label class="hinweis">Inspektion fällig bei <input class="btn" style="width:120px" inputmode="numeric" id="fzi' + f.id + '" placeholder="z. B. 150000" value="' + esc(f.inspektion_km != null ? String(f.inspektion_km) : "") + '"> km</label>' +
+      '<button class="btn" onclick="wartungSpeichern(' + f.id + ')">TÜV/Inspektion speichern</button></div>').join("");
   return '<h3 style="margin:16px 0 8px">Fahrzeuge · im gewählten Zeitraum gefahren: ' + summe.toLocaleString("de-DE") + ' km</h3>' +
-    tabelle(["Fahrzeug (anklicken für Details)","Aktueller km-Stand","Zuletzt eingecheckt","Gefahren im Zeitraum","Tage"], zs, "Noch keine Fahrzeuge angelegt.") +
+    tabelle(["Fahrzeug (anklicken für Details)","Aktueller km-Stand","Zuletzt eingecheckt","Gefahren im Zeitraum","Tage","TÜV / Inspektion"], zs, "Noch keine Fahrzeuge angelegt.") +
     '<p class="hinweis" style="margin-top:8px">Die km kommen aus dem km-Stand, den der Fahrer morgens beim Einchecken einträgt: gefahren an einem Tag = nächster Stand − dieser Stand. Die km von heute stehen also erst nach dem nächsten Einchecken fest.</p>' +
     '<h3 style="margin:24px 0 8px">Fahrzeuge verwalten</h3><div class="box" style="padding:12px 16px">' + (liste || '<p class="hinweis">Noch keine Fahrzeuge angelegt.</p>') +
     '<div style="display:flex;gap:8px;align-items:center;margin-top:10px;border-top:1px solid #e5e7eb;padding-top:10px">' +
     '<input class="btn" style="min-width:220px" id="fzneu" placeholder="z. B. Caddy SL-CA 123">' +
     '<button class="btn" onclick="fahrzeugSpeichern(null)">Fahrzeug hinzufügen</button></div>' +
-    '<p class="hinweis" style="margin-top:8px">Die Fahrer sehen nur aktive Fahrzeuge. Den Namen so wählen, dass der Fahrer sein Auto sofort erkennt (z. B. mit Kennzeichen).</p></div>';
+    '<p class="hinweis" style="margin-top:8px">Die Fahrer sehen nur aktive Fahrzeuge. Den Namen so wählen, dass der Fahrer sein Auto sofort erkennt (z. B. mit Kennzeichen).</p>' +
+    '<p class="hinweis">TÜV: Monat und Jahr von der Plakette. Inspektion: km-Stand vom Serviceheft oder Aufkleber im Auto. Nach der Inspektion einfach den nächsten km-Stand eintragen. Das Dashboard warnt 4 Wochen bzw. 1.000 km vorher.</p></div>';
 }
 // Detailansicht eines Fahrzeugs: jeder Tag mit Fahrer, Touren, km-Stand und gefahrenen km
 function fahrzeugDetail(name){
@@ -532,7 +584,7 @@ function dashboardTab(){
     '<div class="kachel"><div class="zahl">' + lsZu + '</div><div class="was">LS zugestellt' + (nurHeute ? ' heute' : '') + '</div></div>' +
     '<div class="kachel"><div class="zahl">' + unterwegs.length + '</div><div class="was">' + (unterwegs.length === 1 ? 'Auto' : 'Autos') + ' unterwegs' + (abf ? ' · ' + esc(abf) : '') + '</div></div>' +
     '<div class="kachel"><div class="zahl">' + (nurHeute ? kmG.toLocaleString("de-DE") : tachoImZeitraum().summe.toLocaleString("de-DE")) + ' km</div><div class="was">' + (nurHeute ? 'gestern gefahren (km-Stand)' : 'gefahren im Zeitraum (km-Stand)') + '</div></div></div>';
-  kach = gegenBanner() + kach;
+  kach = gegenBanner() + wartungBanner() + kach;
   if (!f.length) return kach + '<div class="box leer" style="margin-top:6px">Noch keine Fahrten im gewählten Zeitraum.</div>';
   let i = f.findIndex(x => dbAuswahl && x.basis + "|" + x.tag + "|" + (x.abfahrt || "") === dbAuswahl);
   if (i < 0) i = 0;

@@ -145,8 +145,9 @@
       if (DEMO) {
         if (demoEintrag(id).pw !== pin) throw new Error("PIN falsch");
         const geo = demoGeo();
+        const mitQr = new Set(demoDb().scans.filter(s => s.art === "kunde" && !s.manuell).map(s => String(s.kundennummer)));
         return demoKunden().map(k => { const g = geo[k.kundennummer]; const ok = g && g.adresse === geoSchluessel(k);
-          return Object.assign({}, k, { lat: ok ? g.lat : null, lng: ok ? g.lng : null }); });
+          return Object.assign({}, k, { lat: ok ? g.lat : null, lng: ok ? g.lng : null, qr: mitQr.has(String(k.kundennummer)) }); });
       }
       // Supabase liefert höchstens 1000 Zeilen pro Abruf, deshalb seitenweise
       const alle = [];
@@ -170,7 +171,16 @@
     // ---- Büro ----
     async bueroFahrzeuge(token) {
       if (DEMO) return demoFahrzeuge();
-      return rest("fahrzeuge?select=id,name,aktiv&order=name", token);
+      try { return await rest("fahrzeuge?select=id,name,aktiv,tuev_bis,inspektion_km&order=name", token); }
+      catch (e) { return rest("fahrzeuge?select=id,name,aktiv&order=name", token); }
+    },
+    async bueroWartungSpeichern(token, id, tuevBis, inspektionKm) {
+      if (DEMO) {
+        const l = demoFahrzeuge();
+        l.forEach(f => { if (f.id === id) { f.tuev_bis = tuevBis; f.inspektion_km = inspektionKm; } });
+        localStorage.setItem("fsa_demo_fz", JSON.stringify(l)); return 1;
+      }
+      return rpc("fahrzeug_wartung_speichern", { p_id: id, p_tuev_bis: tuevBis, p_inspektion_km: inspektionKm }, token);
     },
     async bueroFahrzeugSpeichern(token, id, name, aktiv) {
       if (DEMO) {
