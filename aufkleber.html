@@ -25,12 +25,21 @@ textarea{width:100%;min-height:220px;border:1px solid #d1d5db;border-radius:12px
 .etikett .nr{font-size:11pt;font-weight:800;white-space:nowrap}
 .etikett .bitte{font-size:6.5pt;color:#374151}
 .etikett.ue{background:#fff7ed}
+/* A5: ein großer Aufkleber pro Blatt (zum Laminieren) */
+.a5{width:190mm;height:128mm;margin:16px auto;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.12);display:flex;align-items:center;gap:10mm;padding:0 8mm;box-sizing:border-box}
+.a5 svg{width:95mm;height:95mm;flex-shrink:0}
+.a5 .t{display:flex;flex-direction:column;gap:4mm;min-width:0}
+.a5 .firma{font-size:15pt;color:#374151;font-weight:700;letter-spacing:.03em}
+.a5 .name{font-size:24pt;font-weight:800;line-height:1.15;overflow-wrap:anywhere}
+.a5 .nr{font-size:20pt;font-weight:600}
+.a5 .bitte{font-size:11pt;color:#4b5563;margin-top:6mm}
 @media print{
   @page{size:A4;margin:0}
   body{background:#fff}
   .steuer{display:none}
   .bogen{margin:0;box-shadow:none;page-break-after:always}
   .etikett{border:0}
+  .a5{margin:0;box-shadow:none;page-break-after:always;break-after:page}
 }
 </style>
 </head>
@@ -50,6 +59,7 @@ textarea{width:100%;min-height:220px;border:1px solid #d1d5db;border-radius:12px
   <div class="reihe">
     <label><input type="checkbox" id="ue" checked> Übergabe-Aufkleber für Nordfriesland Logistik dazu</label>
     <label>Jeden Aufkleber <input id="anzahl" type="number" value="1" min="1" max="5" style="width:56px"> × drucken</label>
+    <label>Format <select id="format" onchange="erzeugen()"><option value="a4">A4-Etikettenbogen (3 × 8)</option><option value="a5">A5 quer – ein Aufkleber pro Blatt (zum Laminieren)</option></select></label>
   </div>
   <div class="reihe">
     <button class="btn" onclick="erzeugen()">Vorschau</button>
@@ -69,6 +79,10 @@ function qrSvg(text){
   const q = qrcode(0, "M"); q.addData(text, "Byte"); q.make();
   return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
 }
+function qrSvgA5(text){   // größere Ruhezone (4 Module) für sicheres Scannen
+  const q = qrcode(0, "M"); q.addData(text, "Byte"); q.make();
+  return q.createSvgTag({ cellSize: 4, margin: 4, scalable: true });
+}
 function erzeugen(){
   const zeilen = document.getElementById("liste").value.split(/\r?\n/).map(z => z.trim()).filter(Boolean);
   const fehler = [];
@@ -86,7 +100,16 @@ function erzeugen(){
   window._items = items;
   const n = Math.max(1, Math.min(5, parseInt(document.getElementById("anzahl").value,10)||1));
   const alle = []; items.forEach(x => { for (let i=0;i<n;i++) alle.push(x); });
+  const a5 = document.getElementById("format").value === "a5";
+  let ps = document.getElementById("pagestil"); if (!ps) { ps = document.createElement("style"); ps.id = "pagestil"; document.head.appendChild(ps); }
+  ps.textContent = a5 ? "@media print{@page{size:A5 landscape;margin:10mm}}" : "";
   let html = "";
+  if (a5) {
+    html = alle.map(x => `<div class="a5">${qrSvgA5(x.code)}<div class="t"><span class="firma">CLAUSEN AUTOTEILE</span><span class="name">${esc(x.name)}</span><span class="nr">${esc(x.nr)}</span><span class="bitte">Bitte nicht entfernen – Lieferkontrolle</span></div></div>`).join("");
+    document.getElementById("boegen").innerHTML = html;
+    document.getElementById("info").textContent = alle.length + " Blätter A5 quer. Im Druckfenster Papier A5 wählen, Skalierung „Standard“ bzw. 100 %." + (fehler.length ? " Übersprungen: Zeile " + fehler.join(", ") : "");
+    return;
+  }
   for (let i = 0; i < alle.length; i += 24) {
     html += '<div class="bogen">' + alle.slice(i, i+24).map(x =>
       `<div class="etikett ${x.ue?"ue":""}">${qrSvg(x.code)}<div class="t"><span class="firma">CLAUSEN AUTOTEILE</span><span class="name">${esc(x.name)}</span><span class="nr">${esc(x.nr)}</span><span class="bitte">Bitte nicht entfernen – Lieferkontrolle</span></div></div>`).join("") + '</div>';
@@ -99,7 +122,7 @@ function etikettPng(x){
   const W = 827, Hh = 437, c = document.createElement("canvas"); c.width = W; c.height = Hh;
   const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, Hh);
   const q = qrcode(0, "M"); q.addData(x.code, "Byte"); q.make();
-  const n = q.getModuleCount(), rand = 2, gross = 380, z = gross / (n + 2 * rand), ox = 28, oy = (Hh - gross) / 2;
+  const n = q.getModuleCount(), rand = 4, gross = 380, z = gross / (n + 2 * rand), ox = 40, oy = (Hh - gross) / 2;
   g.fillStyle = "#000";
   for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (q.isDark(r, k)) g.fillRect(Math.floor(ox + (k + rand) * z), Math.floor(oy + (r + rand) * z), Math.ceil(z), Math.ceil(z));
   const tx = ox + gross + 22, maxW = W - tx - 20;
