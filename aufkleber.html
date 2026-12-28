@@ -26,11 +26,12 @@ textarea{width:100%;min-height:220px;border:1px solid #d1d5db;border-radius:12px
 .etikett .bitte{font-size:6.5pt;color:#374151}
 .etikett.ue{background:#fff7ed}
 /* A5: ein großer Aufkleber pro Blatt (zum Laminieren) */
-.a5{width:190mm;height:128mm;margin:16px auto;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.12);display:flex;align-items:center;gap:10mm;padding:0 8mm;box-sizing:border-box}
-.a5 svg{width:95mm;height:95mm;flex-shrink:0}
+/* Viel Rand links: manche Drucker verschieben A5 um 1–2 cm nach links */
+.a5{width:190mm;height:128mm;margin:16px auto;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.12);display:flex;align-items:center;gap:8mm;padding:0 6mm 0 24mm;box-sizing:border-box}
+.a5 svg{width:78mm;height:78mm;flex-shrink:0}
 .a5 .t{display:flex;flex-direction:column;gap:4mm;min-width:0}
 .a5 .firma{font-size:15pt;color:#374151;font-weight:700;letter-spacing:.03em}
-.a5 .name{font-size:24pt;font-weight:800;line-height:1.15;overflow-wrap:anywhere}
+.a5 .name{font-size:22pt;font-weight:800;line-height:1.15;overflow-wrap:anywhere}
 .a5 .nr{font-size:20pt;font-weight:600}
 .a5 .bitte{font-size:11pt;color:#4b5563;margin-top:6mm}
 @media print{
