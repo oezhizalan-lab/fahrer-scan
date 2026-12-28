@@ -245,7 +245,8 @@ function packInfo(beleg){
   scans.forEach(s => { if (s.art === "beladen" && s.belegnummer === beleg && istPackId(s.fahrer_id) && (!p || s.zeit < p.zeit)) p = s; });
   return p;
 }
-const istProblem = s => s.ergebnis === "falsch" || s.art === "nicht_zugestellt" || (s.manuell && s.art === "kunde");
+// „ohne QR“ = Kunde ohne Box, vom Fahrer per Tipp „Zugestellt“ bestätigt – ganz normal, kein Problem
+const istProblem = s => s.ergebnis === "falsch" || s.art === "nicht_zugestellt" || (s.manuell && s.art === "kunde" && s.grund !== "ohne QR");
 
 // ---------- Ungefähre km (ohne GPS) ----------
 // Strecke Lager → Kunden in Scan-Reihenfolge → Lager, Luftlinie zwischen den PLZ-Mittelpunkten × Umwegfaktor.
@@ -1158,15 +1159,17 @@ async function geoSuchen(){
 }
 
 // ---------- Kunden-Aufkleber (QR) für alle Tourenkunden ----------
-function aufkleberKunden(){ return (kundenBestand || []).filter(k => k.kundennummer && String(k.tour || "").trim() && !/abhol/i.test(k.tour))
+// Nur Box-Kunden bekommen einen QR-Aufkleber (Entscheidung 28.12.2026); Box = Hinweis „Box …“ oder „Angeln/NF/Süd + Nummer“
+const istBoxKunde = h => /^\s*box\b/i.test(h || "") || /^\s*(angeln|nf|süd)\s*\d+\b/i.test(h || "");
+function aufkleberKunden(){ return (kundenBestand || []).filter(k => k.kundennummer && istBoxKunde(k.hinweis) && !/abhol/i.test((k.tour || "") + " " + (k.hinweis || "")))
   .sort((a, b) => tourKey(a.tour).localeCompare(tourKey(b.tour)) || String(a.name).localeCompare(String(b.name), "de")); }
 function aufkleberBox(){
   if (!Array.isArray(kundenBestand)) return "";
   const n = aufkleberKunden().length;
   return `<div class="box" style="padding:16px;display:flex;flex-direction:column;gap:10px">
     <b>Kunden-Aufkleber (QR-Code) drucken</b>
-    <p class="hinweis">Öffnet die Druckseite mit allen <b>${n}</b> Tourenkunden aus dieser Liste (Abholer ohne Tour sind nicht dabei), sortiert nach Tour. Gedruckt wird auf A4-Etikettenbögen 3 × 8 à 70 × 37 mm.</p>
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn" onclick="aufkleberOeffnen()"${n ? "" : " disabled"}>Aufkleber für alle Tourenkunden öffnen</button>
+    <p class="hinweis">Öffnet die Druckseite mit allen <b>${n}</b> Box-Kunden (Hinweis „Box …“ oder z. B. „NF 21“), sortiert nach Tour. Kunden ohne Box bekommen keinen QR – dort tippt der Fahrer „Zugestellt“. Gedruckt wird auf A4-Etikettenbögen 3 × 8 à 70 × 37 mm.</p>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn" onclick="aufkleberOeffnen()"${n ? "" : " disabled"}>Aufkleber für alle Box-Kunden öffnen</button>
     <label class="hinweis">je <input id="ak-anz" type="number" min="1" max="5" value="2" style="width:54px" class="btn"> × (einer als Ersatz)</label></div>
   </div>`;
 }
