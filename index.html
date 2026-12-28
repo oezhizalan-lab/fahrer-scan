@@ -225,6 +225,7 @@ label{font-size:15px;color:#374151;font-weight:600}
       </button>
       <button id="btn-sc-zweit" class="btn dark-btn"></button>
     </div>
+    <button class="btn dark-btn" id="btn-sc-fehl" style="min-height:52px" onclick="startFehlend()">Fehlende Artikel scannen</button>
     <button class="btn dark-btn" id="btn-sc-zurueck" style="min-height:52px" onclick="scanZurueck()">Zurück zur Tour</button>
   </div>
 </section>
@@ -659,7 +660,7 @@ function zeigeHome(){
       : x.offen + " LS im Auto" + (x.ort ? " · " + x.ort : "");
     return `<div class="stopp ${jetzt?"jetzt":""}">
       <span class="punkt" style="background:${x.fertig?"#15803d":(jetzt?"#1d4ed8":"#6b7280")}">${x.fertig?"✓":nr}</span>
-      <div class="txt" role="button" tabindex="0" style="cursor:pointer" onclick="zeigeStopp(${esc(JSON.stringify(x.key))})"><span class="name">${esc(x.name)}</span><span class="info">${esc(info)}</span>${x.hinweis && !x.fertig ? `<span class="info" style="color:#92400e;font-weight:600">Hinweis: ${esc(x.hinweis)}</span>` : ""}${!x.fertig && x.ls.some(l => l.status === "geladen") && ohneQr(x.key) ? `<button class="btn" style="margin-top:8px;min-height:48px;font-size:17px;background:#16a34a;color:#fff;border:0;align-self:flex-start;padding:0 18px" onclick="event.stopPropagation();zustellenOhneQr(${esc(JSON.stringify(x.key))})">✓ Zugestellt</button>` : ""}</div>${pfeile}</div>`;
+      <div class="txt" role="button" tabindex="0" style="cursor:pointer" onclick="zeigeStopp(${esc(JSON.stringify(x.key))})"><span class="name">${esc(x.name)}</span><span class="info">${esc(info)}</span>${x.hinweis && !x.fertig ? `<span class="info" style="color:#92400e;font-weight:600">Hinweis: ${esc(x.hinweis)}</span>` : ""}${!x.fertig && x.ls.some(l => l.status === "geladen" && nachText(l)) ? `<span class="info" style="color:#1d4ed8;font-weight:600">Nachlieferung: ${esc(x.ls.filter(l => l.status === "geladen").map(nachText).filter(Boolean).join(", "))}</span>` : ""}${!x.fertig && x.ls.some(l => l.status === "geladen" && (ohneQr(x.key) || l.nach)) ? `<button class="btn" style="margin-top:8px;min-height:48px;font-size:17px;background:#16a34a;color:#fff;border:0;align-self:flex-start;padding:0 18px" onclick="event.stopPropagation();zustellenOhneQr(${esc(JSON.stringify(x.key))})">✓ ${ohneQr(x.key) ? "Zugestellt" : "Nachlieferung zugestellt"}</button>` : ""}</div>${pfeile}</div>`;
   }).join("");
   syncAnzeige();
   zeige("s-home");
@@ -723,6 +724,7 @@ function scanKopf(){
 function scannerSeite(modus){
   scanModus = modus;
   if ($("btn-sc-zurueck")) $("btn-sc-zurueck").style.display = istPacker() && modus !== "artikel" ? "none" : "";
+  if ($("btn-sc-fehl")) $("btn-sc-fehl").style.display = modus === "beladen" ? "" : "none";
   if (modus !== "artikel") { aktArt = null; $("art-box").style.display = "none"; $("sc-info").style.display = ""; }
   $("manuell").style.display = "none";
   scanKopf();
@@ -742,6 +744,13 @@ function scannerSeite(modus){
       $("btn-sc-zweit").textContent = "Abmelden";
       $("btn-sc-zweit").onclick = abmelden;
     }
+    fehlLaden();
+  } else if (modus === "fehlend") {
+    $("sc-schritt").textContent = istPacker() ? "Zugang " + S.name : "Vor der Abfahrt";
+    $("sc-titel").textContent = "Fehlende Artikel scannen";
+    $("sc-info").textContent = "Barcode auf dem Karton scannen. ScanDrive sucht, für welchen Kunden er gefehlt hat.";
+    $("btn-sc-zweit").textContent = "Zurück zum Packen";
+    $("btn-sc-zweit").onclick = () => scannerNeu("beladen");
   } else if (modus === "kunde") {
     $("sc-schritt").textContent = "Schritt 1 von 2";
     $("sc-titel").textContent = "Kunden-QR scannen";
@@ -828,6 +837,7 @@ function gescannt(text){
   if (text === letzterCode && jetzt - letzteZeit < 2500) { if (scanModus === "artikel") letzteZeit = jetzt; return; }   // gleicher Code doppelt erkannt (Karton bleibt im Bild: zählt nur einmal)
   letzterCode = text; letzteZeit = jetzt;
   if (scanModus === "artikel") { artikelCode(text); return; }
+  if (scanModus === "fehlend") { fehlendCode(text); return; }
   const c = lesen(text);
   if (!c) { vib([80,60,80]); toast("Unbekannter Code"); return; }
   if (scanModus === "beladen") { einladen(c); return; }
@@ -836,9 +846,92 @@ function gescannt(text){
 }
 window.fsaTestScan = gescannt;   // zum Ausprobieren ohne Kamera
 
+// ---------- Fehlende Artikel (28.12.2026) ----------
+// Liste aller offenen fehlenden Artikel (vom Server, klein). Die Fahrer sehen sie nicht als Liste;
+// beim Scannen eines Kartons in „Fehlende Artikel scannen“ sucht die App den passenden Kunden/LS.
+let FEHL = load("fsa_fehl", []);
+const belegNorm = b => String(b || "").replace(/\D/g, "");
+const lokalTagApp = iso => { const d = new Date(iso); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+async function fehlLaden(){
+  try {
+    const l = await fsaApi.fehlartikelOffen(S.id, S.pin);
+    if (Array.isArray(l)) {
+      FEHL = l;
+      // Scans, die noch in der Warteschlange stehen, kennt der Server noch nicht: hier wieder anwenden
+      Q.forEach(q => {
+        if (q.art === "nachgeliefert" && q.position != null) fehlAbziehen(q.belegnummer, q.position, Number(q.menge) || 0, true);
+        if (q.art === "artikel_grund" && q.position != null && !q.grund) FEHL = FEHL.filter(f => !(belegNorm(f.beleg_norm || f.beleg) === belegNorm(q.belegnummer) && f.pos === q.position));
+      });
+      save("fsa_fehl", FEHL);
+    }
+  } catch (e) { /* alte Liste bleibt */ }
+  return FEHL;
+}
+function fehlFuer(beleg){ const b = belegNorm(beleg); return FEHL.filter(f => belegNorm(f.beleg_norm || f.beleg) === b && Number(f.menge) > 0); }
+function fehlAbziehen(beleg, pos, menge, ohneSpeichern){
+  const b = belegNorm(beleg), f = FEHL.find(x => belegNorm(x.beleg_norm || x.beleg) === b && x.pos === pos); if (!f) return;
+  f.menge = Math.max(0, Math.round((Number(f.menge) - menge) * 1000) / 1000); if (!ohneSpeichern) save("fsa_fehl", FEHL);
+}
+// eigener Grund auf diesem Handy: sofort in der lokalen Liste (der Server bekommt ihn über die Warteschlange)
+function fehlLokal(beleg, p, menge, grund){
+  const b = belegNorm(beleg);
+  FEHL = FEHL.filter(f => !(belegNorm(f.beleg_norm || f.beleg) === b && f.pos === p.pos));
+  if (grund && menge > 0) { const l = L.ls[beleg] || {};
+    FEHL.push({ beleg, beleg_norm:b, kd:l.kd, name:l.name, tour:l.tour, pos:p.pos, menge, eans:p.eans || [], bezeichnung:p.bezeichnung, nummer:p.nummer, hersteller:p.hersteller, lagerort:p.lagerort, artikel:(p.hersteller || "") + "|" + (p.nummer || ""), erstellt:new Date().toISOString() }); }
+  save("fsa_fehl", FEHL);
+}
+async function startFehlend(){ aktKunde = null; await scannerNeu("fehlend"); await fehlLaden(); }
+async function fehlendCode(text){
+  const t = String(text || "").trim();
+  const c = lesen(t);
+  if (c && c.typ === "LS") { await scannerNeu("beladen"); einladen(c); return; }
+  if (!/^\d{8,14}$/.test(t)) { vib([80,60,80]); toast("Unbekannter Code – bitte den Barcode auf dem Karton scannen."); return; }
+  let treffer = FEHL.filter(f => Number(f.menge) > 0 && (f.eans || []).some(e => eanGleich(e, t))), lern = false;
+  if (!treffer.length) {
+    const alle = FEHL.filter(f => Number(f.menge) > 0);
+    if (!alle.length) { vib([300,120,300]); toast("Es gibt gerade keine fehlenden Artikel.", 3000); return; }
+    vib([200,100,200]);
+    const w0 = await waehle("Barcode " + t + " ist keinem fehlenden Artikel bekannt.\nIst es einer von diesen? Sonst Abbrechen.", alle.slice(0, 40).map(f => mengeText(Number(f.menge)) + "× " + (f.bezeichnung || f.nummer || "") + "\n" + (f.name || "Kd-Nr. " + f.kd) + " · LS " + f.beleg));
+    if (w0 == null) return;
+    treffer = [alle[w0]]; lern = true;
+  } else vib(60);
+  const opt = treffer.map(f => (f.name || "Kd-Nr. " + f.kd) + " · LS " + f.beleg + "\n" + mengeText(Number(f.menge)) + "× " + (f.bezeichnung || f.nummer || "") + (f.tour ? " · " + f.tour : ""));
+  const w = await waehle(treffer.length === 1 ? "Fehlender Artikel gefunden – für diesen Kunden einpacken?" : "Dieser Artikel fehlt bei mehreren Kunden. Für wen ist er?", opt);
+  if (w == null) return;
+  const f = treffer[w];
+  const kt = tourenAus(f.tour || "");
+  if (!istPacker() && kt.length && S.tour && kt.indexOf(tourKey(S.tour)) < 0) {
+    if (!(await frage("Achtung: " + (f.name || f.kd) + " gehört zu " + f.tour + ".\nDu fährst " + S.tour + ".\n\nTrotzdem einpacken?", "Trotzdem einpacken", "Nicht einpacken"))) return;
+  }
+  const vorh = Object.values(L.ls).find(x => belegNorm(x.beleg) === belegNorm(f.beleg) && x.status === "geladen");
+  let e = vorh;
+  if (!e) {
+    // LS heute schon zugestellt? Dann eigener Eintrag für die Nachlieferung, der alte bleibt als zugestellt stehen
+    const schon = Object.values(L.ls).some(x => belegNorm(x.beleg) === belegNorm(f.beleg));
+    const key = schon ? f.beleg + " (Nachlieferung)" : f.beleg;
+    const basis = lesen("CA|LS|" + f.beleg + "|" + (f.kd || "") + "|") || { typ:"LS", beleg:f.beleg, kd:f.kd, name:f.name };
+    e = L.ls[key] = Object.assign({}, basis, { beleg:key, name: basis.name || f.name || "", status:"geladen", geladen:new Date().toISOString(), nach:true, nachArt:{} });
+    const k = gruppenKey(e); if (L.reihe.indexOf(k) < 0) L.reihe.push(k);
+    autoSortieren();
+    merke({ art:"beladen", belegnummer:f.beleg, kundennummer:f.kd, kundenname:e.name, plz:e.plz, grund:"Nachlieferung" });
+  }
+  e.nachArt = e.nachArt || {}; e.nachText = e.nachText || {};
+  e.nachArt[f.pos] = (e.nachArt[f.pos] || 0) + 1; e.nachText[f.pos] = f.bezeichnung || f.nummer || "Artikel";
+  save("fsa_ladung", L);
+  merke({ art:"nachgeliefert", ergebnis:"ok", ean:t, position:f.pos, menge:1, belegnummer:e.beleg, kundennummer:f.kd, artikel:f.artikel || ((f.hersteller || "") + "|" + (f.nummer || "")) });
+  fehlAbziehen(f.beleg, f.pos, 1);
+  if (lern) merke({ art:"ean_lernen", ean:t, position:f.pos, belegnummer:f.beleg, artikel:(f.hersteller || "") + "|" + (f.nummer || "") });
+  vib(150);
+  toast("✓ Für " + (f.name || "Kd-Nr. " + f.kd) + " eingepackt (LS " + f.beleg + ")" + (Number(f.menge) > 0 ? "\nNoch " + mengeText(Number(f.menge)) + " offen." : ""), 3000);
+}
+function nachText(l){ return l && l.nachText ? Object.keys(l.nachText).map(p => mengeText(l.nachArt[p] || 1) + "× " + l.nachText[p]).join(", ") : ""; }
+
 // Vor der Abfahrt
 async function einladen(c){
   if (c.typ !== "LS") { vib([80,60,80]); toast("Das ist kein Lieferschein."); return; }
+  if (L.ls[c.beleg] && L.ls[c.beleg].status !== "geladen" && fehlFuer(c.beleg).length) {   // heute schon zugestellt, neu gedruckt: fehlende Artikel kommen nach
+    delete L.ls[c.beleg]; if (L.art) delete L.art[c.beleg]; L.nachNeu = c.beleg; save("fsa_ladung", L);
+  }
   if (L.ls[c.beleg]) {   // schon gepackt: Artikelliste wieder öffnen (z. B. um weiterzuprüfen)
     vib(60);
     const ad = L.art && L.art[c.beleg] && L.art[c.beleg].daten;
@@ -885,7 +978,7 @@ async function einladen(c){
 // ---------- Artikel prüfen (Positionen aus dem Abisco-LS, eingelesen vom Leseprogramm) ----------
 let aktArt = null;
 artikelHolen.versuche = {};
-const GRUENDE = ["Fehlbestand", "Leerer Inhalt", "Altteil", "Sonstiges"];
+const GRUENDE = ["Fehlbestand", "Fehlt vom Lieferanten", "Leerer Inhalt", "Altteil", "Sonstiges"];
 function artZustand(beleg){ L.art = L.art || {}; return L.art[beleg] || (L.art[beleg] = { gez:{}, grund:{} }); }
 const NEBENKOSTEN = /zustell|versand|fracht|porto|transportkost|lieferkost|anfahrt|expresszuschlag|kurier/i;
 function warePos(d){ return ((d && d.positionen) || []).filter(p => !NEBENKOSTEN.test(String(p.bezeichnung || "") + " " + String(p.nummer || ""))); }
@@ -913,6 +1006,18 @@ async function artikelHolen(beleg, ausListe){
     return;
   }
   if (!L.ls[beleg]) return;
+  if (!(a0 && a0.daten)) {
+    const heuteT = heute();
+    // nur echte Nachlieferung (LS war schon zugestellt / älterer Eintrag) – nicht, wenn Lager/Verkauf den LS heute gepackt und übergeben hat
+    const fe = fehlFuer(beleg).filter(f => f.zugestellt || !f.erstellt || lokalTagApp(f.erstellt) !== heuteT || L.nachNeu === beleg);
+    if (fe.length) {
+      d = Object.assign({}, d, { nach:true, geprueft:false, positionen: fe.map(f => {
+        const p = (d.positionen || []).find(x => x.pos === f.pos) || { pos:f.pos, nummer:f.nummer, hersteller:f.hersteller, bezeichnung:f.bezeichnung, lagerort:f.lagerort, eans:f.eans };
+        return Object.assign({}, p, { menge:Number(f.menge), eans: Array.from(new Set((p.eans || []).concat(f.eans || []))) });
+      }) });
+      toast("LS " + beleg + " hatte fehlende Artikel – nur diese werden angezeigt.", 3000);
+    }
+  }
   const a = artZustand(beleg); a.daten = d; save("fsa_ladung", L);
   if (ausListe) { await scannerNeu("beladen"); artikelOeffnen(beleg); return; }
   if (d.geprueft && !(a0 && a0.daten)) { toast("Artikel für LS " + beleg + " wurden schon beim Packen geprüft.", 2000); return; }
@@ -983,10 +1088,19 @@ function artikelZaehlen(p, ean, manuell, menge){
   if (!manuell && g >= m) { vib([80,60,80]); toast("Schon vollständig: " + (p.bezeichnung || p.nummer) + " (" + mengeText(m) + "×). Zu viel eingepackt?", 3000); return; }
   const plus = menge != null ? menge : 1;
   a.gez[p.pos] = Math.round((g + plus) * 1000) / 1000;
-  if (a.grund[p.pos] && a.gez[p.pos] >= m) delete a.grund[p.pos];
+  const grundWeg = a.grund[p.pos] && a.gez[p.pos] >= m;
+  if (grundWeg) delete a.grund[p.pos];
   save("fsa_ladung", L);
-  merke({ art:"artikel", ergebnis:"ok", ean:ean || null, position:p.pos, menge:plus, manuell:!!manuell, belegnummer:aktArt,
+  const nach = !!(a.daten && a.daten.nach);   // neu gedruckter LS mit fehlenden Artikeln: zählt als Nachlieferung
+  merke({ art: nach ? "nachgeliefert" : "artikel", ergebnis:"ok", ean:ean || null, position:p.pos, menge:plus, manuell:!!manuell, belegnummer:aktArt,
           kundennummer:(L.ls[aktArt] || {}).kd, artikel:(p.hersteller || "") + "|" + (p.nummer || "") });
+  if (nach) fehlAbziehen(aktArt, p.pos, plus);
+  if (grundWeg && !nach) { merke({ art:"artikel_grund", position:p.pos, belegnummer:aktArt, grund:"" }); fehlLokal(aktArt, p, 0, null); }   // doch gefunden: nicht mehr fehlend
+  else if (a.grund[p.pos] && !nach) {   // teilweise doch gefunden: fehlende Menge anpassen
+    const rest = Math.max(0, Math.round((m - a.gez[p.pos]) * 1000) / 1000), gr = String(a.grund[p.pos]).split(":")[0];
+    merke({ art:"artikel_grund", position:p.pos, belegnummer:aktArt, kundennummer:(L.ls[aktArt] || {}).kd, grund:gr, menge:rest, artikel:(p.hersteller || "") + "|" + (p.nummer || "") });
+    fehlLokal(aktArt, p, rest, gr);
+  }
   vib(60);
   artikelZeichnen();
   const offen = artOffen(aktArt) || [];
@@ -1010,8 +1124,10 @@ async function positionMenue(pos){
   }
   if (w >= 2 && w < 2 + GRUENDE.length) { await grundSetzen([p], GRUENDE[w - 2]); return; }
   // Zurücksetzen
-  if (g) merke({ art:"artikel", ergebnis:"ok", position:p.pos, menge:-g, manuell:true, belegnummer:aktArt, grund:"zurückgesetzt", artikel:(p.hersteller || "") + "|" + (p.nummer || "") });
-  if (a.grund[p.pos]) merke({ art:"artikel_grund", position:p.pos, belegnummer:aktArt, grund:"" });
+  const nachM = !!(a.daten && a.daten.nach);
+  if (g) merke({ art: nachM ? "nachgeliefert" : "artikel", ergebnis:"ok", position:p.pos, menge:-g, manuell:true, belegnummer:aktArt, grund:"zurückgesetzt", artikel:(p.hersteller || "") + "|" + (p.nummer || "") });
+  if (g && nachM) fehlAbziehen(aktArt, p.pos, -g);
+  if (a.grund[p.pos] && !nachM) { merke({ art:"artikel_grund", position:p.pos, belegnummer:aktArt, grund:"" }); fehlLokal(aktArt, p, 0, null); }
   a.gez[p.pos] = 0; delete a.grund[p.pos]; save("fsa_ladung", L); artikelZeichnen();
 }
 async function grundSetzen(liste, grund){
@@ -1020,8 +1136,10 @@ async function grundSetzen(liste, grund){
   const a = L.art[aktArt];
   liste.forEach(p => {
     a.grund[p.pos] = grund + (text ? ": " + text : "");
+    const fm = Math.max(0, Number(p.menge || 1) - (a.gez[p.pos] || 0));
     merke({ art:"artikel_grund", position:p.pos, belegnummer:aktArt, kundennummer:(L.ls[aktArt] || {}).kd, grund:grund, grund_text:text || null,
-            menge:Math.max(0, Number(p.menge || 1) - (a.gez[p.pos] || 0)), artikel:(p.hersteller || "") + "|" + (p.nummer || "") });
+            menge:fm, artikel:(p.hersteller || "") + "|" + (p.nummer || "") });
+    fehlLokal(aktArt, p, fm, grund);
   });
   save("fsa_ladung", L); artikelZeichnen();
   toast("Bitte mit dem Lager klären.", 2500);
@@ -1265,29 +1383,29 @@ function zeigeStopp(key){
   if (!g) return zeigeHome();
   $("st-name").textContent = g.name;
   $("st-info").textContent = [g.ort, g.hinweis ? "Hinweis: " + g.hinweis : "", key === "UE" ? "" : ohneQr(key) ? "Kein QR-Code: unten „Zugestellt“ tippen." : "Box-Kunde: QR-Code in der Kiste scannen, dann die Lieferscheine."].filter(Boolean).join(" · ");
-  const offenSt = g.ls.filter(l => l.status === "geladen");
+  const offenSt = g.ls.filter(l => l.status === "geladen" && (ohneQr(key) || l.nach));
   const txt = { geladen:"im Auto", zugestellt:"zugestellt", nicht:"Problem gemeldet" };
   $("st-liste").innerHTML = g.ls.map(l => `<div class="ende-ls">
-      <div><b>LS ${esc(l.beleg)}</b><div class="muted">${esc(txt[l.status]||l.status)}${l.insel ? " · " + esc(l.name || "") : ""}</div></div>
+      <div><b>LS ${esc(l.beleg)}</b><div class="muted">${esc(txt[l.status]||l.status)}${l.insel ? " · " + esc(l.name || "") : ""}${nachText(l) ? " · Nachlieferung: " + esc(nachText(l)) : ""}</div></div>
       ${l.status === "geladen" ? `<button class="btn btn-line" style="min-height:48px;font-size:16px" onclick="artikelHolen(${esc(JSON.stringify(l.beleg))}, true)">${esc(artKnopfText(l.beleg))}</button>` : ""}
       ${l.status === "geladen" ? `<button class="btn btn-line" style="min-height:48px;font-size:16px" onclick="ausladen(${esc(JSON.stringify(l.beleg))})">Wieder entfernen</button>` : ""}
     </div>`).join("") +
-    (offenSt.length && ohneQr(key) ? `<button class="btn big" style="background:#16a34a;color:#fff;border:0;margin-top:6px" onclick="zustellenOhneQr(${esc(JSON.stringify(key))})">✓ Zugestellt${offenSt.length > 1 ? " (alle " + offenSt.length + " LS)" : ""}</button>` : "");
+    (offenSt.length ? `<button class="btn big" style="background:#16a34a;color:#fff;border:0;margin-top:6px" onclick="zustellenOhneQr(${esc(JSON.stringify(key))})">✓ ${ohneQr(key) ? "Zugestellt" : "Nachlieferung zugestellt"}${offenSt.length > 1 ? " (alle " + offenSt.length + " LS)" : ""}</button>` : "");
   zeige("s-stopp");
 }
 // Kunde ohne QR: alle LS dieses Kunden, die noch im Auto sind, mit einem Tipp als zugestellt melden
 async function zustellenOhneQr(key){
   const g = gruppen().find(x => x.key === key); if (!g) return;
-  const offen = g.ls.filter(l => l.status === "geladen");
+  const offen = g.ls.filter(l => l.status === "geladen" && (ohneQr(key) || l.nach));
   if (!offen.length) { toast("Für diesen Kunden ist nichts mehr im Auto."); return; }
   if (!(await frage(g.name + "\n" + (offen.length === 1 ? "LS " + offen[0].beleg : offen.length + " Lieferscheine (" + offen.map(l => l.beleg).join(", ") + ")") + " als zugestellt melden?", "Zugestellt", "Abbrechen"))) return;
   aktKunde = { key, kd:key, typ:"KD", manuell:true, name:g.name };
-  merke({ art:"kunde", kundennummer:key, kundenname:g.name, manuell:true, grund:"ohne QR" });
+  if (ohneQr(key)) merke({ art:"kunde", kundennummer:key, kundenname:g.name, manuell:true, grund:"ohne QR" });
   const t = uhr(new Date().toISOString());
   offen.forEach(l => {
     const e = L.ls[l.beleg]; if (!e) return;
     e.status = "zugestellt"; e.zeit = t;
-    merke({ art:"ls", ergebnis:"ok", belegnummer:l.beleg, kundennummer:key, kundenname:g.name, plz:l.plz, manuell:true, grund:"ohne QR" });
+    merke({ art:"ls", ergebnis:"ok", belegnummer:l.beleg, kundennummer:key, kundenname:g.name, plz:l.plz, manuell:true, grund: l.nach && !ohneQr(key) ? "Nachlieferung" : "ohne QR" });
   });
   save("fsa_ladung", L);
   vib(150); toast("✓ " + g.name + ": " + offen.length + " LS zugestellt.", 2000);
@@ -1297,6 +1415,10 @@ async function zustellenOhneQr(key){
 async function ausladen(beleg){
   const l = L.ls[beleg]; if (!l || l.status !== "geladen") return;
   if (!(await frage("LS " + beleg + " (" + (l.name || "Kd-Nr. " + l.kd) + ") wieder entfernen?\n" + (istPacker() ? "Er gilt dann wieder als nicht gepackt." : "Der Lieferschein wird aus deiner Tour entfernt."), "Entfernen", "Abbrechen"))) return;
+  const aa = L.art && L.art[beleg];
+  Object.keys(l.nachArt || {}).forEach(pos => { merke({ art:"nachgeliefert", position:Number(pos), menge:-l.nachArt[pos], belegnummer:beleg, kundennummer:l.kd }); fehlAbziehen(beleg, Number(pos), -l.nachArt[pos]); });
+  if (aa && aa.daten && aa.daten.nach) Object.keys(aa.gez || {}).forEach(pos => { if (aa.gez[pos] > 0) { merke({ art:"nachgeliefert", position:Number(pos), menge:-aa.gez[pos], belegnummer:beleg, kundennummer:l.kd }); fehlAbziehen(beleg, Number(pos), -aa.gez[pos]); } });
+  else if (aa) Object.keys(aa.grund || {}).forEach(pos => { merke({ art:"artikel_grund", position:Number(pos), belegnummer:beleg, grund:"" }); fehlLokal(beleg, { pos:Number(pos) }, 0, null); });   // LS nicht mehr gepackt: nicht mehr fehlend
   delete L.ls[beleg];
   const k = gruppenKey(l);
   if (!Object.values(L.ls).some(x => gruppenKey(x) === k)) L.reihe = (L.reihe || []).filter(r => r !== k);

@@ -183,6 +183,7 @@ const dauer = (a,b) => { if(!a||!b) return "–"; const m = Math.round((new Date
 const ARTEN = { tourwahl:"Tour gewählt", beladen:"Gepackt", kunde:"Kunde gescannt", uebergabe:"Übergabe gescannt", ls:"LS gescannt", nicht_zugestellt:"Nicht zugestellt", ausgeladen:"Wieder entfernt", checkin:"Eingecheckt (km)", artikel:"Artikel gescannt", artikel_grund:"Artikel fehlt", ean_lernen:"EAN zugeordnet" };
 
 let lsPos = {};
+let fehl = null;    // fehlende Artikel (offen + zuletzt erledigt); null = noch nicht verfügbar
 let gegen = null;   // Gegenprüfung: gedruckte Tour-LS (Leseprogramm) mit Pack-Status; null = noch nicht verfügbar   // beleg_norm -> {positionen:[...]}, vom Leseprogramm
 let A = null, scans = [], letzte = [], fahrerNamen = {}, aktTab = "dashboard", von, bis, checkins = [], fahrzeugListe = [];
 
@@ -217,6 +218,7 @@ async function laden(leise){
     const [s, l, f, ci, fz] = await Promise.all([fsaApi.bueroScans(A.token, von, bis), fsaApi.bueroLetzteLieferung(A.token), fsaApi.bueroFahrer(A.token),
       fsaApi.bueroCheckins(A.token).catch(() => []), fsaApi.bueroFahrzeuge(A.token).catch(() => [])]);
     try { gegen = await fsaApi.bueroGegenpruefung(A.token, von, bis); } catch (e) { gegen = null; }
+    try { fehl = (await fsaApi.bueroFehlartikel(A.token, 30)) || []; } catch (e) { fehl = null; }
     try { leserStatus = (await fsaApi.bueroLeserStatus(A.token)) || {}; } catch (e) { /* alter Stand bleibt */ }
     gegenZahl();
     try { lsPos = {}; ((await fsaApi.bueroLsPositionen(A.token, von, bis)) || []).forEach(x => { lsPos[String(x.beleg_norm || x.belegnummer || "").replace(/\D/g, "")] = x; }); } catch (e) { lsPos = {}; }
@@ -983,6 +985,10 @@ function lsDetail(beleg){
       (a && a.falsch ? '<p class="hinweis" style="color:#ef4444">⚠ ' + a.falsch + '× falscher Artikel gescannt.</p>' : '') +
       '<p class="hinweis">Versand- und Zustellkosten werden nicht angezeigt.</p>';
   }
+  const fl = fehlFuerLs(nrm);
+  if (fl.length) inhalt += '<b style="margin-top:6px">Fehlende Artikel</b>' + tabelle(["Artikel", "Status", "Grund", "Seit", ""], fl.map(f => [
+      H(esc(f.bezeichnung || "") + '<br><span class="hinweis" style="font-size:12px">' + esc([f.hersteller, f.nummer].filter(Boolean).join(" · ")) + '</span>'),
+      H(fehlStatus(f)), (f.grund || "") + (f.grund_text ? ": " + f.grund_text : ""), f.erstellt ? vollFmt(f.erstellt) : "–", H(fehlKnoepfe(f))]), "");
   bg.innerHTML = '<div style="background:#fff;border-radius:14px;width:min(900px,100%);max-height:92vh;overflow:auto;padding:18px 20px;display:flex;flex-direction:column;gap:10px">' +
     '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><b style="font-size:20px">' + esc((d && d.belegnummer) || (g && g.belegnummer) || beleg) + '</b>' +
     ((g && g.kunde) || (pack && pack.kundenname) ? ' <span style="font-size:16px">· ' + esc((g && g.kunde) || pack.kundenname) + '</span>' : '') +
@@ -1013,11 +1019,57 @@ function gegenBanner(){
 }
 function gegenZahl(){
   const el = $("gegen-zahl"); if (!el) return;
-  const n = gegenOffen().filter(gegenUeberfaellig).length;
-  el.innerHTML = n ? ' <span class="pill falsch" style="margin-left:4px">' + n + '</span>' : "";
+  const n = gegenOffen().filter(gegenUeberfaellig).length, nf = fehlOffen().length;
+  el.innerHTML = (n ? ' <span class="pill falsch" style="margin-left:4px" title="gedruckt, Abfahrt vorbei, nicht gepackt">' + n + '</span>' : "") +
+    (nf ? ' <span class="pill offen" style="margin-left:4px" title="fehlende Artikel offen">' + nf + '</span>' : "");
+}
+// ---------- Fehlende Artikel (beim Packen gefehlt, kommen nach) ----------
+const fehlOffen = () => (fehl || []).filter(f => f.status === "offen");
+const fehlFuerLs = nrm => (fehl || []).filter(f => String(f.beleg_norm || f.beleg).replace(/\D/g, "") === nrm);
+const mz = v => String(Number(v)).replace(".", ",");
+function fehlKnoepfe(f){
+  if (f.status !== "offen") return '<button class="btn" style="padding:4px 10px;min-height:0;font-size:13px" onclick="fehlAktion(' + f.id + ',\'offen\')">wieder öffnen</button>';
+  return '<span style="display:inline-flex;gap:6px;flex-wrap:wrap">' +
+    '<button class="btn" style="padding:4px 10px;min-height:0;font-size:13px" onclick="fehlAktion(' + f.id + ',\'nachgeliefert\')">✓ nachgeliefert</button>' +
+    '<button class="btn" style="padding:4px 10px;min-height:0;font-size:13px" onclick="fehlAktion(' + f.id + ',\'menge\')">Menge</button>' +
+    '<button class="btn" style="padding:4px 10px;min-height:0;font-size:13px" onclick="fehlAktion(' + f.id + ',\'entfernt\')">entfernen</button></span>';
+}
+function fehlStatus(f){
+  if (f.status === "offen") return '<span class="pill falsch">fehlt: ' + mz(f.menge) + (f.menge_start && Number(f.menge_start) !== Number(f.menge) ? ' von ' + mz(f.menge_start) : '') + '</span>';
+  return '<span class="pill ' + (f.status === "nachgeliefert" ? "ok" : "grau") + '">' + (f.status === "nachgeliefert" ? "nachgeliefert" : "entfernt") + '</span>' +
+    (f.erledigt ? ' <span class="hinweis" style="font-size:12px">' + esc(vollFmt(f.erledigt)) + (f.erledigt_von ? ' · ' + esc(f.erledigt_von) : '') + '</span>' : '');
+}
+async function fehlAktion(id, aktion){
+  const f = (fehl || []).find(x => x.id === id); if (!f) return;
+  let menge = null;
+  const was = (f.bezeichnung || f.nummer || "Artikel") + " (LS " + f.beleg + ")";
+  if (aktion === "menge") {
+    const e = prompt("Wie viele fehlen noch? " + was, mz(f.menge)); if (e == null) return;
+    menge = Number(String(e).replace(",", ".")); if (!(menge >= 0)) { alert("Bitte eine Zahl eingeben."); return; }
+  }
+  if (aktion === "entfernt" && !confirm("Fehlenden Artikel entfernen?\n" + was + "\n\nEr kommt dann nicht mehr nach (z. B. storniert oder gutgeschrieben).")) return;
+  try { await fsaApi.bueroFehlartikelAendern(A.token, id, aktion, menge); fehl = (await fsaApi.bueroFehlartikel(A.token, 30)) || []; }
+  catch (e) { alert("Hat nicht geklappt: " + e.message); return; }
+  if ($("ls-bg")) lsDetail(f.beleg);
+  if (aktTab === "gegen") tab("gegen");
+}
+function fehlAbschnitt(){
+  if (fehl === null) return '';
+  const offen = fehlOffen().sort((a, b) => String(a.erstellt).localeCompare(String(b.erstellt)));
+  const erledigt = (fehl || []).filter(f => f.status !== "offen").sort((a, b) => String(b.erledigt || "").localeCompare(String(a.erledigt || "")));
+  const nLs = new Set(offen.map(f => f.beleg_norm)).size;
+  const zeile = f => [f.erstellt ? vollFmt(f.erstellt) : "–", lsLink(f.beleg), (f.name || "") + (f.kd ? " (" + f.kd + ")" : ""), tourZelle(f.tour),
+    H(esc(f.bezeichnung || "") + '<br><span class="hinweis" style="font-size:12px">' + esc([f.hersteller, f.nummer].filter(Boolean).join(" · ")) + '</span>'),
+    H(fehlStatus(f)), (f.grund || "") + (f.grund_text ? ": " + f.grund_text : ""), f.fahrer_id ? fn(f.fahrer_id) : "–", H(fehlKnoepfe(f))];
+  return '<h2 style="margin:22px 0 6px;font-size:19px">Teilweise ausgeliefert – fehlende Artikel</h2>' +
+    '<p class="hinweis" style="margin-bottom:8px">Artikel, die beim Packen gefehlt haben (egal welcher Grund). Sie bleiben hier, bis ein Fahrer sie mit „Fehlende Artikel scannen“ nachpackt oder den neu gedruckten LS packt. ' +
+    'Hier kannst du sie auch von Hand als nachgeliefert markieren, die Menge ändern oder entfernen.</p>' +
+    '<div class="box" style="padding:12px 16px;margin-bottom:10px;font-size:16px"><b style="color:' + (offen.length ? '#ef4444' : 'inherit') + '">' + offen.length + '</b> Artikel offen auf <b>' + nLs + '</b> LS</div>' +
+    tabelle(["Seit", "LS", "Kunde", "Tour", "Artikel", "Status", "Grund", "Gemeldet von", ""], offen.map(zeile), "Keine fehlenden Artikel offen. ✓") +
+    (erledigt.length ? '<details style="margin-top:10px"><summary class="hinweis" style="cursor:pointer">' + erledigt.length + ' erledigte (letzte 30 Tage) anzeigen</summary>' + tabelle(["Seit", "LS", "Kunde", "Tour", "Artikel", "Status", "Grund", "Gemeldet von", ""], erledigt.map(zeile), "") + '</details>' : '');
 }
 function gegenTab(){
-  if (gegen === null) return '<div class="box leer">Die Gegenprüfung ist noch nicht eingerichtet (Datenbank-Erweiterung fehlt).</div>';
+  if (gegen === null) return '<div class="box leer">Die Gegenprüfung ist noch nicht eingerichtet (Datenbank-Erweiterung fehlt).</div>' + fehlAbschnitt();
   const alle = gegen, offen = gegenOffen(), rot = offen.filter(gegenUeberfaellig);
   const zeile = x => [lsLink(x.belegnummer), (x.kunde || "") + (x.kundennummer ? " (" + x.kundennummer + ")" : ""), tourZelle(x.tour), x.abfahrt ? x.abfahrt + " Uhr" : "–",
     x.lieferdatum ? tagFmt(x.lieferdatum + "T12:00:00") : "–", x.eingelesen ? vollFmt(x.eingelesen) : "–",
@@ -1031,7 +1083,8 @@ function gegenTab(){
       '<span><b style="color:' + (rot.length ? '#ef4444' : 'inherit') + '">' + rot.length + '</b> davon Abfahrt vorbei</span></div>' +
     tabelle(["LS","Kunde","Tour","Abfahrt","Liefertag","Gedruckt","Status"], sortiert.map(zeile), "Alle gedruckten Tour-Lieferscheine im Zeitraum sind gepackt. ✓") +
     (fertig.length ? '<details style="margin-top:12px"><summary class="hinweis" style="cursor:pointer">' + fertig.length + ' gepackte anzeigen</summary>' +
-      tabelle(["LS","Kunde","Tour","Abfahrt","Gepackt von","Gepackt um"], fertig.map(x => { const pk = packInfoGegen(x); return [lsLink(x.belegnummer), (x.kunde || "") + (x.kundennummer ? " (" + x.kundennummer + ")" : ""), tourZelle(x.tour), x.abfahrt ? x.abfahrt + " Uhr" : "–", pk.von, pk.um]; }), "") + '</details>' : "");
+      tabelle(["LS","Kunde","Tour","Abfahrt","Gepackt von","Gepackt um"], fertig.map(x => { const pk = packInfoGegen(x); return [lsLink(x.belegnummer), (x.kunde || "") + (x.kundennummer ? " (" + x.kundennummer + ")" : ""), tourZelle(x.tour), x.abfahrt ? x.abfahrt + " Uhr" : "–", pk.von, pk.um]; }), "") + '</details>' : "") +
+    fehlAbschnitt();
 }
 function packInfoGegen(x){
   if (x.gepackt_um) return { von: fn(x.gepackt_von), um: vollFmt(x.gepackt_um) };

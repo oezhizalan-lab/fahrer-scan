@@ -37,6 +37,30 @@
     catch (e) { return []; }
   }
 
+  // Demo: fehlende Artikel aus den Demo-Scans nachbilden (wie der Trigger in der Datenbank)
+  function demoFehl(nurOffen) {
+    const ls = demoLs(), m = {}, ex = JSON.parse(localStorage.getItem("fsa_demo_fehl_buero") || "{}");
+    demoDb().scans.slice().sort((a, b) => a.zeit < b.zeit ? -1 : 1).forEach(s => {
+      if ((s.art !== "artikel_grund" && s.art !== "nachgeliefert") || s.position == null) return;
+      const b = String(s.belegnummer || "").replace(/\D/g, ""), k = b + "|" + s.position;
+      if (s.art === "artikel_grund") {
+        if (!s.grund || !(s.menge > 0)) { if (m[k] && m[k].status === "offen") delete m[k]; return; }
+        const p = ((ls[b] || {}).positionen || []).find(x => x.pos === s.position) || {};
+        m[k] = { id: Object.keys(m).length + 1, beleg: s.belegnummer, beleg_norm: b, kd: s.kundennummer, name: (demoKunden().find(x => x.kundennummer === s.kundennummer) || {}).name,
+          pos: s.position, menge: s.menge, menge_start: s.menge, grund: s.grund, grund_text: s.grund_text, fahrer_id: s.fahrer_id, erstellt: s.zeit, status: "offen",
+          tour: (ls[b] || {}).tour || "", nummer: p.nummer, hersteller: p.hersteller, bezeichnung: p.bezeichnung, lagerort: p.lagerort, eans: p.eans || [], artikel: s.artikel };
+      } else if (m[k]) {
+        m[k].menge = Math.max(0, m[k].menge - s.menge);
+        if (m[k].menge <= 0) { m[k].status = "nachgeliefert"; m[k].erledigt = s.zeit; m[k].erledigt_von = "Fahrer"; } else { m[k].status = "offen"; m[k].erledigt = null; }
+      }
+    });
+    Object.values(m).forEach(f => { const e = ex[f.id]; if (!e) return;
+      if (e.aktion === "menge") { f.menge = e.menge; if (!(e.menge > 0)) { f.status = "nachgeliefert"; f.erledigt_von = "Büro"; } }
+      else if (e.aktion === "offen") { f.status = "offen"; } else { f.status = e.aktion; f.erledigt = new Date().toISOString(); f.erledigt_von = "Büro"; } });
+    const zu = new Set(demoDb().scans.filter(s => s.art === "ls" && s.ergebnis === "ok").map(s => String(s.belegnummer || "").replace(/\D/g, "")));
+    Object.values(m).forEach(f => { f.zugestellt = zu.has(f.beleg_norm); });
+    return Object.values(m).filter(f => !nurOffen || f.status === "offen");
+  }
   function demoLs() { try { return JSON.parse(localStorage.getItem("fsa_demo_ls")) || {}; } catch (e) { return {}; } }
   function normNr(t) { return String(t || "").toUpperCase().replace(/[^0-9A-Z]/g, ""); }
   function demoDb() {
@@ -128,6 +152,21 @@
     },
 
     // Artikel eines Lieferscheins (vom Leseprogramm eingelesen); null = noch nicht da
+    // Offene fehlende Artikel (für „Fehlende Artikel scannen“ und neu gedruckte LS)
+    async fehlartikelOffen(id, pin) {
+      if (DEMO) return demoFehl(true);
+      return rpc("fehlartikel_offen", { p_id: id, p_pin: pin });
+    },
+    async bueroFehlartikel(token, tage) {
+      if (DEMO) return demoFehl(false);
+      return rpc("buero_fehlartikel", { p_tage: tage || 30 }, token);
+    },
+    async bueroFehlartikelAendern(token, id, aktion, menge) {
+      if (DEMO) {
+        const ex = JSON.parse(localStorage.getItem("fsa_demo_fehl_buero") || "{}"); ex[id] = { aktion, menge }; localStorage.setItem("fsa_demo_fehl_buero", JSON.stringify(ex)); return aktion;
+      }
+      return rpc("buero_fehlartikel_aendern", { p_id: id, p_aktion: aktion, p_menge: menge == null ? null : menge }, token);
+    },
     async lsPositionen(id, pin, beleg) {
       if (DEMO) {
         if (demoEintrag(id).pw !== pin) throw new Error("PIN falsch");
