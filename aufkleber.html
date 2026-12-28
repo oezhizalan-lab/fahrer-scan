@@ -48,15 +48,7 @@ textarea{width:100%;min-height:220px;border:1px solid #d1d5db;border-radius:12px
 <div class="steuer">
   <h1>Kunden-Aufkleber drucken</h1>
   <p class="hinweis">Eine Zeile pro Kunde: <b>Kundennummer;Name</b> (aus Abisco oder Excel kopieren, Tabulator geht auch). Die Kundenliste für die Übersicht kann direkt eingefügt werden, weitere Spalten werden ignoriert. Gedruckt wird auf A4-Etikettenbögen mit 3 × 8 Etiketten à 70 × 37 mm. Vorher einen Probedruck auf normalem Papier machen und mit dem Handy scannen.</p>
-  <textarea id="liste">100303;Neumann & Ebsen
-100873;Autoeck Weiche GmbH
-101338;AutoXpert Technik GmbH
-100503;Autohaus Fräter GmbH
-100973;Auto Jessen
-100805;KFZ- Meisterwerkstatt Wohlfahrt
-100358;Auto Salon Flensburg e.K.
-100123;Diamant Autowelt in Flensburg GmbH
-100665;H3 meine Autowerkstatt</textarea>
+  <textarea id="liste" placeholder="z. B. 100303;Neumann &amp; Ebsen – am einfachsten in der Büroübersicht unter Kundenliste auf „Aufkleber für alle Box-Kunden öffnen“ klicken"></textarea>
   <div class="reihe">
     <label><input type="checkbox" id="ue" checked> Übergabe-Aufkleber für Nordfriesland Logistik dazu</label>
     <label>Jeden Aufkleber <input id="anzahl" type="number" value="1" min="1" max="5" style="width:56px"> × drucken</label>
@@ -156,12 +148,14 @@ async function einzelnZip(){
 // Aus der Büroübersicht übergeben (Kundenliste > "Aufkleber für alle Tourenkunden öffnen")
 try {
   const u = JSON.parse(localStorage.getItem("fsa_aufkleber") || "null");
-  if (/aus=scandrive/.test(location.search) && u && u.liste && Date.now() - u.zeit < 600000) {
+  // Liste bleibt gespeichert, damit sie auch nach F5 noch da ist (früher: nach dem ersten Laden gelöscht -> Beispielkunden)
+  if (/aus=scandrive/.test(location.search) && u && u.liste) {
     document.getElementById("liste").value = u.liste;
     document.getElementById("anzahl").value = Math.max(1, Math.min(5, u.anzahl || 1));
-    localStorage.removeItem("fsa_aufkleber");
   }
+  const f = localStorage.getItem("fsa_aufkleber_format"); if (f) document.getElementById("format").value = f;
 } catch (e) {}
+document.getElementById("format").addEventListener("change", e => { try { localStorage.setItem("fsa_aufkleber_format", e.target.value); } catch (x) {} });
 erzeugen();
 </script>
 </body>
