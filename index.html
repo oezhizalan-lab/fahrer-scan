@@ -1390,22 +1390,26 @@ function zeigeStopp(key){
       ${l.status === "geladen" ? `<button class="btn btn-line" style="min-height:48px;font-size:16px" onclick="artikelHolen(${esc(JSON.stringify(l.beleg))}, true)">${esc(artKnopfText(l.beleg))}</button>` : ""}
       ${l.status === "geladen" ? `<button class="btn btn-line" style="min-height:48px;font-size:16px" onclick="ausladen(${esc(JSON.stringify(l.beleg))})">Wieder entfernen</button>` : ""}
     </div>`).join("") +
+    (key !== "UE" && !ohneQr(key) && g.ls.some(l => l.status === "geladen") ? `<button class="btn btn-line" style="margin-top:6px;min-height:52px;font-size:16px" onclick="zustellenOhneQr(${esc(JSON.stringify(key))}, true)">Kein QR-Code vorhanden – trotzdem zustellen</button>` : "") +
     (offenSt.length ? `<button class="btn big" style="background:#16a34a;color:#fff;border:0;margin-top:6px" onclick="zustellenOhneQr(${esc(JSON.stringify(key))})">✓ ${ohneQr(key) ? "Zugestellt" : "Nachlieferung zugestellt"}${offenSt.length > 1 ? " (alle " + offenSt.length + " LS)" : ""}</button>` : "");
   zeige("s-stopp");
 }
 // Kunde ohne QR: alle LS dieses Kunden, die noch im Auto sind, mit einem Tipp als zugestellt melden
-async function zustellenOhneQr(key){
+// keinQr = Box-Kunde, aber der QR-Aufkleber fehlt/ist kaputt: Fahrer meldet "Kein QR-Code vorhanden" und stellt trotzdem zu
+async function zustellenOhneQr(key, keinQr){
   const g = gruppen().find(x => x.key === key); if (!g) return;
-  const offen = g.ls.filter(l => l.status === "geladen" && (ohneQr(key) || l.nach));
+  const alle = !!keinQr || ohneQr(key);
+  const offen = g.ls.filter(l => l.status === "geladen" && (alle || l.nach));
   if (!offen.length) { toast("Für diesen Kunden ist nichts mehr im Auto."); return; }
-  if (!(await frage(g.name + "\n" + (offen.length === 1 ? "LS " + offen[0].beleg : offen.length + " Lieferscheine (" + offen.map(l => l.beleg).join(", ") + ")") + " als zugestellt melden?", "Zugestellt", "Abbrechen"))) return;
+  if (!(await frage((keinQr ? "Kein QR-Code vorhanden bei " : "") + g.name + "\n" + (offen.length === 1 ? "LS " + offen[0].beleg : offen.length + " Lieferscheine (" + offen.map(l => l.beleg).join(", ") + ")") + " als zugestellt melden?" + (keinQr ? "\n\nDas Büro sieht, dass der Aufkleber fehlt." : ""), "Zugestellt", "Abbrechen"))) return;
   aktKunde = { key, kd:key, typ:"KD", manuell:true, name:g.name };
-  if (ohneQr(key)) merke({ art:"kunde", kundennummer:key, kundenname:g.name, manuell:true, grund:"ohne QR" });
+  if (keinQr) merke({ art:"kunde", kundennummer:key, kundenname:g.name, manuell:true, grund:"kein QR vorhanden" });
+  else if (ohneQr(key)) merke({ art:"kunde", kundennummer:key, kundenname:g.name, manuell:true, grund:"ohne QR" });
   const t = uhr(new Date().toISOString());
   offen.forEach(l => {
     const e = L.ls[l.beleg]; if (!e) return;
     e.status = "zugestellt"; e.zeit = t;
-    merke({ art:"ls", ergebnis:"ok", belegnummer:l.beleg, kundennummer:key, kundenname:g.name, plz:l.plz, manuell:true, grund: l.nach && !ohneQr(key) ? "Nachlieferung" : "ohne QR" });
+    merke({ art:"ls", ergebnis:"ok", belegnummer:l.beleg, kundennummer:key, kundenname:g.name, plz:l.plz, manuell:true, grund: keinQr ? "kein QR vorhanden" : l.nach && !ohneQr(key) ? "Nachlieferung" : "ohne QR" });
   });
   save("fsa_ladung", L);
   vib(150); toast("✓ " + g.name + ": " + offen.length + " LS zugestellt.", 2000);

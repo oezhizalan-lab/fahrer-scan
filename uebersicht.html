@@ -908,7 +908,7 @@ function touren(){
 function probleme(){
   const z = scans.filter(istProblem).map(s => [
     vollFmt(s.zeit), fn(s.fahrer_id), tourZelle(s.tour),
-    H('<span class="pill '+(s.ergebnis==="falsch"?"falsch":s.manuell&&s.art==="kunde"?"grau":"offen")+'">'+esc(s.ergebnis==="falsch"?"LS passt nicht":s.art==="nicht_zugestellt"?"Nicht zugestellt":"Kundennr. eingetippt")+'</span>'),
+    H('<span class="pill '+(s.ergebnis==="falsch"?"falsch":s.manuell&&s.art==="kunde"?"grau":"offen")+'">'+esc(s.ergebnis==="falsch"?"LS passt nicht":s.art==="nicht_zugestellt"?"Nicht zugestellt":(s.grund === "kein QR vorhanden" ? "Kein QR-Code beim Kunden" : "Kundennr. eingetippt"))+'</span>'),
     (s.kundenname||"") + (s.kundennummer?" ("+s.kundennummer+")":""), s.belegnummer||"–", s.grund||"–", H(esc(s.grund_text||""),"wrap")]);
   return tabelle(["Zeit","Fahrer","Tour","Art","Kunde","LS","Grund","Text"], z, "Keine Probleme im gewählten Zeitraum.");
 }
