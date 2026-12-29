@@ -1325,16 +1325,26 @@ function abfahrtFenster(){
   return { vorher, naechste };
 }
 function abfahrtJetzt(){ const f = abfahrtFenster(); return f.naechste || f.vorher; }
-// Abfahrt für die neue Ladung bestimmen; nach einer Abfahrtszeit wird nachgefragt.
+// Abfahrt für die neue Ladung bestimmen.
+// Standard: die nächste Abfahrt (9:00 -> 10 Uhr, 12:47 -> 13 Uhr), ohne Frage.
+// Nur im Fenster Abfahrtszeit bis +10 Minuten wird gefragt (noch vorige oder schon nächste Tour).
 async function abfahrtBestimmen(){
-  const { vorher, naechste } = abfahrtFenster();
-  if (!vorher) return naechste;                                   // vor der ersten Abfahrt
-  if (!naechste) return vorher;                                   // nach der letzten Abfahrt
-  if (L.abfahrt === vorher && Object.keys(L.ls).length) return naechste;   // diese Tour ist schon gefahren
-  vib([120,80,120]);
+  const d = new Date(), jetzt = d.getHours()*60 + d.getMinutes();
+  const liste = C.ABFAHRTEN || ["07:00","10:00","13:00","15:00"];
   const h = x => parseInt(x, 10);
-  return (await frage("Es ist nach " + vorher + " Uhr.\nIst das noch Ware für die " + h(vorher) + "-Uhr-Tour?",
-                      "Ja, " + h(vorher) + "-Uhr-Tour", "Nein, " + h(naechste) + "-Uhr-Tour")) ? vorher : naechste;
+  let naechste = null;
+  for (const a of liste) { if (minuten(a) >= jetzt) { naechste = a; break; } }
+  // Ist gerade eine Abfahrt im 10-Minuten-Fenster vergangen (und kommt danach noch eine)?
+  let fenster = null, danach = null;
+  for (let i = 0; i < liste.length; i++) {
+    const m = minuten(liste[i]);
+    if (jetzt >= m && jetzt <= m + 10 && i + 1 < liste.length) { fenster = liste[i]; danach = liste[i + 1]; }
+  }
+  if (!fenster) return naechste || liste[liste.length - 1];                 // eindeutig: nächste Abfahrt (bzw. nach der letzten)
+  if (L && L.abfahrt === fenster && Object.keys(L.ls || {}).length) return danach;   // diese Abfahrt ist schon gefahren
+  vib([120,80,120]);
+  return (await frage("Es ist kurz nach " + fenster + " Uhr.\nPackst du noch für die " + h(fenster) + "-Uhr-Tour oder schon für die " + h(danach) + "-Uhr-Tour?",
+                      "Noch " + h(fenster) + " Uhr", "Schon " + h(danach) + " Uhr")) ? fenster : danach;
 }
 // Aus Abisco-Touren wie "Tour NF 2 (ab 10 H)", "Angeln 2 (nur 10 Uhr)", "(ohne 7:00 Uhr)", "NF 1 3x am Tag 7/10/13 Uhr"
 // herauslesen, zu welchen Abfahrten der Kunde beliefert wird. Leer = alle.
