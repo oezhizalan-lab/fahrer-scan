@@ -388,6 +388,13 @@ function ohneQr(key){
   const k = kunde(key), g = gruppen().find(x => x.key === key);
   return !istBoxKunde((g && g.hinweis) || (k && k.hinweis) || "");
 }
+// Abholer: LS ohne Tour, oder trotz Tour mit Vermerk Selbstabholung. Wird gepackt, aber nicht verladen/zugestellt.
+function istAbholerLs(l){
+  if (!l) return false;
+  const t = (l.tour || "").trim(), h = (l.hinweis || "").trim();
+  if (!t) return true;                    // keine Tour = Abholer
+  return /selbstabhol/i.test(h);          // trotz Tour: Vermerk Selbstabholung
+}
 
 // ---------- Codes lesen ----------
 // LS:       CA|LS|[BLGNR]|[KNR]|[BLGD]|[BLGZC]   (Abisco: QR-Code für Drittlösungen)
@@ -1028,8 +1035,13 @@ function artikelOeffnen(beleg){
   const a = L.art && L.art[beleg]; if (!a || !a.daten) return;
   aktArt = beleg; scanModus = "artikel";
   const l = L.ls[beleg] || {};
-  $("sc-schritt").textContent = "LS " + beleg + (l.name ? " · " + l.name : "");
-  $("sc-titel").textContent = "Artikel prüfen";
+  if (istAbholerLs(l)) {
+    $("sc-titel").innerHTML = '<span style="display:inline-block;background:#f59e0b;color:#3b2406;font-size:14px;font-weight:800;letter-spacing:.3px;padding:3px 10px;border-radius:999px;vertical-align:middle;margin-right:8px">🛒 ABHOLUNG</span>Artikel prüfen';
+    $("sc-schritt").textContent = "LS " + beleg + (l.name ? " · " + l.name : "") + " · Shop · wird nicht verladen";
+  } else {
+    $("sc-titel").textContent = "Artikel prüfen";
+    $("sc-schritt").textContent = "LS " + beleg + (l.name ? " · " + l.name : "");
+  }
   $("sc-info").style.display = "none";
   $("btn-sc-zweit").textContent = "Fertig mit diesem LS";
   $("btn-sc-zweit").onclick = artikelFertig;
