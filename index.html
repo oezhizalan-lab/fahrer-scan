@@ -392,8 +392,10 @@ function ohneQr(key){
 function istAbholerLs(l){
   if (!l) return false;
   const t = (l.tour || "").trim(), h = (l.hinweis || "").trim();
-  if (!t) return true;                    // keine Tour = Abholer
-  return /selbstabhol/i.test(h);          // trotz Tour: Vermerk Selbstabholung
+  if (/selbstabhol/i.test(h)) return true;   // Vermerk Selbstabholung (auch mit Tour/Box)
+  if (t) return false;                        // hat Tour = Tourkunde
+  if (istBoxKunde(h)) return false;           // hat Box = Tourkunde
+  return true;                                // weder Tour noch Box = Abholer
 }
 
 // ---------- Codes lesen ----------
@@ -667,7 +669,7 @@ function zeigeHome(){
       : x.offen + " LS im Auto" + (x.ort ? " · " + x.ort : "");
     return `<div class="stopp ${jetzt?"jetzt":""}">
       <span class="punkt" style="background:${x.fertig?"#15803d":(jetzt?"#1d4ed8":"#6b7280")}">${x.fertig?"✓":nr}</span>
-      <div class="txt" role="button" tabindex="0" style="cursor:pointer" onclick="zeigeStopp(${esc(JSON.stringify(x.key))})"><span class="name">${esc(x.name)}</span><span class="info">${esc(info)}</span>${x.hinweis && !x.fertig ? `<span class="info" style="color:#92400e;font-weight:600">Hinweis: ${esc(x.hinweis)}</span>` : ""}${!x.fertig && x.ls.some(l => l.status === "geladen" && nachText(l)) ? `<span class="info" style="color:#1d4ed8;font-weight:600">Nachlieferung: ${esc(x.ls.filter(l => l.status === "geladen").map(nachText).filter(Boolean).join(", "))}</span>` : ""}${!x.fertig && x.ls.some(l => l.status === "geladen" && (ohneQr(x.key) || l.nach)) ? `<button class="btn" style="margin-top:8px;min-height:48px;font-size:17px;background:#16a34a;color:#fff;border:0;align-self:flex-start;padding:0 18px" onclick="event.stopPropagation();zustellenOhneQr(${esc(JSON.stringify(x.key))})">✓ ${ohneQr(x.key) ? "Zugestellt" : "Nachlieferung zugestellt"}</button>` : ""}</div>${pfeile}</div>`;
+      <div class="txt" role="button" tabindex="0" style="cursor:pointer" onclick="zeigeStopp(${esc(JSON.stringify(x.key))})"><span class="name">${esc(x.name)}</span><span class="info">${esc(info)}</span>${x.hinweis && !x.fertig ? `<span class="info" style="color:#92400e;font-weight:600">Hinweis: ${esc(x.hinweis)}</span>` : ""}${!x.fertig && x.ls.some(l => l.status === "geladen" && nachText(l)) ? `<span class="info" style="color:#1d4ed8;font-weight:600">Nachlieferung: ${esc(x.ls.filter(l => l.status === "geladen").map(nachText).filter(Boolean).join(", "))}</span>` : ""}${!x.fertig && x.ls.some(l => l.status === "geladen" && (ohneQr(x.key) || l.nach)) ? `<button class="btn" style="margin-top:8px;min-height:48px;font-size:17px;background:#64748b;color:#fff;border:0;align-self:flex-start;padding:0 18px" onclick="event.stopPropagation();zustellenOhneQr(${esc(JSON.stringify(x.key))})">${ohneQr(x.key) ? "Als zugestellt markieren" : "Nachlieferung als zugestellt markieren"}</button>` : ""}</div>${pfeile}</div>`;
   }).join("");
   syncAnzeige();
   zeige("s-home");
@@ -1122,7 +1124,7 @@ function artikelZaehlen(p, ean, manuell, menge){
 async function positionMenue(pos){
   const a = L.art[aktArt], p = warePos(a.daten).find(x => x.pos === pos); if (!p) return;
   const m = Number(p.menge || 1), g = a.gez[p.pos] || 0;
-  const opt = ["Von Hand abhaken (alles da)", "Menge eintippen"].concat(GRUENDE.map(x => "Fehlt: " + x));
+  const opt = ["Diesen Artikel von Hand abhaken (EAN geht nicht)", "Menge eintippen"].concat(GRUENDE.map(x => "Fehlt: " + x));
   if (g || a.grund[p.pos]) opt.push("Zurücksetzen");
   const w = await waehle(mengeText(m) + "× " + (p.bezeichnung || p.nummer) + "\n" + [p.hersteller, p.nummer].filter(Boolean).join(" · ") + "\nGescannt: " + mengeText(g) + " von " + mengeText(m), opt);
   if (w == null) return;
@@ -1404,7 +1406,7 @@ function zeigeStopp(key){
   const g = gruppen().find(x => x.key === key);
   if (!g) return zeigeHome();
   $("st-name").textContent = g.name;
-  $("st-info").textContent = [g.ort, g.hinweis ? "Hinweis: " + g.hinweis : "", key === "UE" ? "" : ohneQr(key) ? "Kein QR-Code: unten „Zugestellt“ tippen." : "Box-Kunde: QR-Code in der Kiste scannen, dann die Lieferscheine."].filter(Boolean).join(" · ");
+  $("st-info").textContent = [g.ort, g.hinweis ? "Hinweis: " + g.hinweis : "", key === "UE" ? "" : ohneQr(key) ? "Kein QR-Code: unten „Als zugestellt markieren“ tippen." : "Box-Kunde: QR-Code in der Kiste scannen, dann die Lieferscheine."].filter(Boolean).join(" · ");
   const offenSt = g.ls.filter(l => l.status === "geladen" && (ohneQr(key) || l.nach));
   const txt = { geladen:"im Auto", zugestellt:"zugestellt", nicht:"Problem gemeldet" };
   $("st-liste").innerHTML = g.ls.map(l => `<div class="ende-ls">
@@ -1413,7 +1415,7 @@ function zeigeStopp(key){
       ${l.status === "geladen" ? `<button class="btn btn-line" style="min-height:48px;font-size:16px" onclick="ausladen(${esc(JSON.stringify(l.beleg))})">Wieder entfernen</button>` : ""}
     </div>`).join("") +
     (key !== "UE" && !ohneQr(key) && g.ls.some(l => l.status === "geladen") ? `<button class="btn btn-line" style="margin-top:6px;min-height:52px;font-size:16px" onclick="zustellenOhneQr(${esc(JSON.stringify(key))}, true)">Kein QR-Code vorhanden – trotzdem zustellen</button>` : "") +
-    (offenSt.length ? `<button class="btn big" style="background:#16a34a;color:#fff;border:0;margin-top:6px" onclick="zustellenOhneQr(${esc(JSON.stringify(key))})">✓ ${ohneQr(key) ? "Zugestellt" : "Nachlieferung zugestellt"}${offenSt.length > 1 ? " (alle " + offenSt.length + " LS)" : ""}</button>` : "");
+    (offenSt.length ? `<button class="btn big" style="background:#64748b;color:#fff;border:0;margin-top:6px" onclick="zustellenOhneQr(${esc(JSON.stringify(key))})">${ohneQr(key) ? "Als zugestellt markieren" : "Nachlieferung als zugestellt markieren"}${offenSt.length > 1 ? " (alle " + offenSt.length + " LS)" : ""}</button>` : "");
   zeige("s-stopp");
 }
 // Kunde ohne QR: alle LS dieses Kunden, die noch im Auto sind, mit einem Tipp als zugestellt melden
