@@ -65,6 +65,12 @@ label{font-size:15px;color:#374151;font-weight:600}
 .zwei{display:flex;gap:10px}.zwei>div{flex:1;background:#fff;border-radius:14px;padding:12px;border:2px solid #15803d}
 .zwei>div.falsch{border-color:#b91c1c}
 .toast{white-space:pre-line;position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:#111827;color:#fff;padding:14px 18px;border-radius:14px;font-size:17px;font-weight:600;max-width:90%;text-align:center;display:none;z-index:9;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#okbanner{position:fixed;left:12px;right:12px;top:10px;background:#15803d;color:#fff;border-radius:16px;padding:16px 18px;display:none;gap:14px;align-items:center;z-index:30;box-shadow:0 10px 28px rgba(0,0,0,.35);transform:translateY(-140%);transition:transform .22s ease-out}
+#okbanner.an{display:flex;transform:translateY(0)}
+#okbanner .hk{width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;flex:none}
+#okbanner .hk svg{width:28px;height:28px;stroke:#fff;stroke-width:3;fill:none;stroke-linecap:round;stroke-linejoin:round}
+#okbanner b{font-size:19px;display:block;line-height:1.15}
+#okbanner small{font-size:14px;opacity:.92;display:block;margin-top:1px;white-space:pre-line}
 .banner{background:#fef3c7;color:#78350f;padding:12px 16px;border-radius:12px;font-weight:600}
 .dlg-bg{position:fixed;inset:0;background:rgba(17,24,39,.6);display:none;align-items:flex-end;justify-content:center;z-index:20;padding:16px}
 .dlg{background:#fff;border-radius:20px;padding:20px;max-width:480px;width:100%;display:flex;flex-direction:column;gap:12px;color:#111827}
@@ -287,6 +293,7 @@ label{font-size:15px;color:#374151;font-weight:600}
   </div>
 </section>
 
+<div id="okbanner" role="status" aria-live="polite"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="wahl-bg" class="dlg-bg" style="z-index:21"><div class="dlg" role="dialog" aria-modal="true" style="max-height:88vh;overflow:auto">
   <p id="wahl-text" style="white-space:pre-line;margin:0;font-size:17px"></p>
@@ -326,6 +333,10 @@ function load(k,d){ try{ const v = JSON.parse(localStorage.getItem(k)); return v
 function save(k,v){ localStorage.setItem(k, JSON.stringify(v)); }
 function uid(){ return (crypto.randomUUID ? crypto.randomUUID() : Date.now()+"-"+Math.random().toString(16).slice(2)); }
 function toast(t, ms){ const e=$("toast"); e.textContent=t; e.style.display="block"; clearTimeout(toast._t); toast._t=setTimeout(()=>e.style.display="none", ms||2200); }
+// Große, deutlich sichtbare grüne Rückmeldung oben (Kunde/Artikel/LS erkannt)
+function bannerOk(titel, detail, ms){ const e=$("okbanner"); if(!e) return;
+  e.innerHTML='<span class="hk"><svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"></path></svg></span><span style="min-width:0"><b>'+esc(titel)+'</b>'+(detail?'<small>'+esc(detail)+'</small>':'')+'</span>';
+  e.classList.add("an"); clearTimeout(bannerOk._t); bannerOk._t=setTimeout(()=>e.classList.remove("an"), ms||3200); }
 
 // Eigene Rückfrage statt confirm()/prompt() (funktioniert überall, auch in eingebetteten Seiten)
 function frage(text, ja, nein, eingabe){
@@ -979,7 +990,7 @@ async function einladen(c){
   vib(60);
   if (c.unbekannt && !Object.keys(KUNDEN).length) toast("Gepackt. Die Kundenliste fehlt noch auf diesem Handy – bitte mit Netz neu anmelden.", 3500);
   else if (c.unbekannt) toast("Gepackt. Kd-Nr. " + c.kd + " fehlt in der Kundenliste – bitte im Büro melden.", 3000);
-  else toast("✓ " + c.name + " gepackt", 1500);
+  else bannerOk("Lieferschein erkannt", c.name + " · LS " + c.beleg);
   $("sc-info").textContent = istPacker() ? packerInfo() : offeneLs().length + " LS im Auto. Einfach nacheinander scannen.";
   artikelHolen(c.beleg, false);
 }
@@ -1116,6 +1127,7 @@ function artikelZaehlen(p, ean, manuell, menge){
     fehlLokal(aktArt, p, rest, gr);
   }
   vib(60);
+  if (!manuell) bannerOk("Artikel erkannt", mengeText(plus) + "× " + (p.bezeichnung || p.nummer), 2400);
   artikelZeichnen();
   const offen = artOffen(aktArt) || [];
   if (!offen.length) { vib([100,60,100]); toast("✓ Alle Artikel für LS " + aktArt + " vollständig", 2000); setTimeout(() => { if (scanModus === "artikel" && !(artOffen(aktArt) || []).length) artikelVerlassen(); }, 1400); }
@@ -1190,6 +1202,7 @@ function kundeErkannt(c){
                name: c.name || (g && g.name) || ("Kunde " + c.kd) };
   merke({ art: c.typ==="UE" ? "uebergabe" : "kunde", kundennummer:c.kd, kundenname:aktKunde.name, plz: c.typ==="UE" ? (C.UEBERGABE && C.UEBERGABE.plz || "25899") : (c.plz || aktKunde.plz || "") });
   vib(60);
+  bannerOk(aktKunde.typ==="UE" ? "Übergabe erkannt" : "Kunde erkannt", aktKunde.name + (aktKunde.typ==="UE" ? "" : " · Kd. " + c.kd));
   scannerNeu("ls");
 }
 function manuellOk(){
@@ -1199,6 +1212,7 @@ function manuellOk(){
   aktKunde = { key:nr, kd:nr, typ:"KD", manuell:true, name:(g && g.name) || ("Kunde " + nr) };
   merke({ art:"kunde", kundennummer:nr, kundenname:aktKunde.name, manuell:true });
   $("manuell-nr").value = "";
+  bannerOk("Kunde erkannt", aktKunde.name + " · Kd. " + nr);
   scannerNeu("ls");
 }
 async function scannerNeu(modus){ await stopScanner(); scannerSeite(modus); }
